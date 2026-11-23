@@ -1,0 +1,83 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { saveCompany, type CompanyValues } from "./actions";
+
+const FIELDS: { name: keyof CompanyValues; label: string; hint?: string; type?: string; wide?: boolean }[] = [
+  { name: "name", label: "Short name", hint: "Shown in the menu and emails." },
+  { name: "legal_name", label: "Registered name", hint: "As on the letterhead and tax invoices." },
+  { name: "tin", label: "TIN" },
+  { name: "vrn", label: "VRN (VAT registration number)" },
+  { name: "address", label: "Address", wide: true },
+  { name: "city", label: "City" },
+  { name: "country", label: "Country" },
+  { name: "phone", label: "Phone", type: "tel" },
+  { name: "email", label: "Email for documents", type: "email" },
+  { name: "website", label: "Website" },
+];
+
+export function CompanyForm({ id, initial, canEdit }: { id: string; initial: CompanyValues; canEdit: boolean }) {
+  const router = useRouter();
+  const [values, setValues] = React.useState<CompanyValues>(initial);
+  const [busy, setBusy] = React.useState(false);
+  const set = (k: keyof CompanyValues, v: string) => setValues((s) => ({ ...s, [k]: v }));
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    const res = await saveCompany(id, values);
+    setBusy(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Company details saved");
+    router.refresh();
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-6">
+      <fieldset disabled={!canEdit || busy} className="grid gap-4 md:grid-cols-2">
+        {FIELDS.map((f) => (
+          <Field key={f.name} className={f.wide ? "md:col-span-2" : undefined}>
+            <FieldLabel htmlFor={f.name}>{f.label}</FieldLabel>
+            <Input id={f.name} type={f.type ?? "text"} value={String(values[f.name] ?? "")} onChange={(e) => set(f.name, e.target.value)} required={f.name === "name"} />
+            {f.hint ? <FieldDescription>{f.hint}</FieldDescription> : null}
+          </Field>
+        ))}
+        <Field>
+          <FieldLabel htmlFor="base_currency">Main currency</FieldLabel>
+          <Select value={String(values.base_currency)} onValueChange={(v) => set("base_currency", v)}>
+            <SelectTrigger id="base_currency" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="TZS">TZS (Tanzanian shilling)</SelectItem>
+              <SelectItem value="USD">USD (US dollar)</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="vat_rate">VAT rate (%)</FieldLabel>
+          <Input id="vat_rate" type="number" min={0} max={100} step="0.01" value={String(values.vat_rate ?? "")} onChange={(e) => set("vat_rate", e.target.value)} />
+          <FieldDescription>18% in Tanzania. Used on new documents.</FieldDescription>
+        </Field>
+      </fieldset>
+      {canEdit ? (
+        <div className="flex justify-end">
+          <Button type="submit" disabled={busy} className="h-10">
+            Save
+          </Button>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">You can view these details. The director or finance manager changes them.</p>
+      )}
+    </form>
+  );
+}

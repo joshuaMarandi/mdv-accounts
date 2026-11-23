@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MDV Accounts">
+  <rect width="64" height="64" rx="14" fill="#0f3d34"/>
+  <path d="M14 46V18h6.5L32 33.5 43.5 18H50v28h-7V30.5L32 45 21 30.5V46z" fill="#ffffff"/>
+  <rect x="14" y="50" width="36" height="4" rx="2" fill="#d98b1f"/>
+</svg>

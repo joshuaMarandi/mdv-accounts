@@ -1,0 +1,303 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { Ban, Check, Copy, Download, FileMinus, FilePlus2, Link2Off, MoreHorizontal, Pencil, Send, Trash2, Truck, Wallet, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { convertDocument, deleteDraft, markDocument, revokeLink, sendDocument, voidDocument, writeOff } from "@/app/(app)/sales/actions";
+import { KINDS, money, slugFor } from "@/lib/sales";
+
+export type ActionDoc = { id: string; type: string; status: string; number: string | null; balance: number; currency: string; publicUrl: string | null; shown: string };
+export type ActionCan = { edit: boolean; del: boolean; approve: boolean; invoice: boolean; deliveryNote: boolean; creditNote: boolean; payment: boolean; writeOff: boolean };
+export type Recipient = { label: string; value: string };
+
+type Mode = null | "send" | "remind" | "deliver" | "void" | "writeoff";
+
+export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; can: ActionCan; emails: Recipient[]; phones: Recipient[] }) {
+  const router = useRouter();
+  const kind = KINDS[slugFor(doc.type)];
+  const slug = slugFor(doc.type);
+  const [mode, setMode] = React.useState<Mode>(null);
+  const [busy, setBusy] = React.useState(false);
+  const draft = doc.status === "draft";
+  const openInvoice = doc.type === "invoice" && (doc.status === "sent" || doc.status === "partly_paid");
+
+  async function run<T>(p: Promise<{ ok: true; data: T } | { ok: false; error: string }>, done: string, after?: (data: T) => void) {
+    setBusy(true);
+    const res = await p;
+    setBusy(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return false;
+    }
+    toast.success(done);
+    setMode(null);
+    if (after) after(res.data);
+    else router.refresh();
+    return true;
+  }
+
+  const convert = (to: string, label: string) => run(convertDocument(doc.id, to), `${label} made as a draft`, (d) => router.push(d.href));
+  const sendLabel = doc.type === "credit_note" ? "Approve" : doc.type === "delivery_note" ? "Issue" : draft ? "Send" : "Send again";
+
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {draft && can.edit ? (
+        <Button asChild variant="outline" className="h-10">
+          <Link href={`/sales/${slug}/${doc.id}/edit`}>
+            <Pencil /> Change
+          </Link>
+        </Button>
+      ) : null}
+      {(draft && (doc.type !== "credit_note" ? can.edit : can.approve)) || (!draft && ["sent", "partly_paid", "accepted", "issued", "approved"].includes(doc.status) && doc.type !== "delivery_note") ? (
+        <Button className="h-10" onClick={() => setMode("send")}>
+          {doc.type === "credit_note" && draft ? <Check /> : <Send />} {sendLabel}
+        </Button>
+      ) : null}
+      {openInvoice && can.payment ? (
+        <Button asChild className="h-10">
+          <Link href={`/payments/new?invoice=${doc.id}`}>
+            <Wallet /> Record payment
+          </Link>
+        </Button>
+      ) : null}
+      {doc.type === "quotation" && doc.status === "sent" && can.edit ? (
+        <>
+          <Button variant="outline" className="h-10" disabled={busy} onClick={() => run(markDocument(doc.id, doc.type, "accepted"), "Marked accepted")}>
+            <Check /> Accepted
+          </Button>
+          <Button variant="outline" className="h-10" disabled={busy} onClick={() => run(markDocument(doc.id, doc.type, "declined"), "Marked declined")}>
+            <X /> Declined
+          </Button>
+        </>
+      ) : null}
+      {doc.type === "quotation" && ["sent", "accepted"].includes(doc.status) && can.invoice ? (
+        <Button variant="outline" className="h-10" disabled={busy} onClick={() => convert("invoice", "Invoice")}>
+          <FilePlus2 /> Make invoice
+        </Button>
+      ) : null}
+      {doc.type === "delivery_note" && ["draft", "issued"].includes(doc.status) && can.edit ? (
+        <Button className="h-10" onClick={() => setMode("deliver")}>
+          <Truck /> Delivered
+        </Button>
+      ) : null}
+      <Button asChild variant="outline" className="h-10">
+        <a href={`/api/documents/${doc.id}/pdf`} target="_blank" rel="noopener">
+          <Download /> PDF
+        </a>
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="icon" className="size-10" aria-label="More actions">
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-60">
+          {doc.publicUrl ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                void navigator.clipboard.writeText(doc.publicUrl!);
+                toast.success("Link copied");
+              }}
+            >
+              <Copy className="size-4" /> Copy the customer link
+            </DropdownMenuItem>
+          ) : null}
+          {openInvoice ? (
+            <DropdownMenuItem onSelect={() => setMode("remind")}>
+              <Send className="size-4" /> Send a reminder
+            </DropdownMenuItem>
+          ) : null}
+          {doc.type !== "credit_note" && can[doc.type === "invoice" ? "invoice" : doc.type === "quotation" ? "invoice" : "deliveryNote"] ? (
+            <DropdownMenuItem disabled={busy} onSelect={() => convert(doc.type, "Copy")}>
+              <Copy className="size-4" /> Duplicate as a new draft
+            </DropdownMenuItem>
+          ) : null}
+          {(doc.type === "quotation" || doc.type === "invoice") && !draft && !["void", "declined", "cancelled"].includes(doc.status) && can.deliveryNote ? (
+            <DropdownMenuItem disabled={busy} onSelect={() => convert("delivery_note", "Delivery note")}>
+              <Truck className="size-4" /> Make delivery note
+            </DropdownMenuItem>
+          ) : null}
+          {doc.type === "invoice" && !draft && doc.status !== "void" && can.creditNote ? (
+            <DropdownMenuItem disabled={busy} onSelect={() => convert("credit_note", "Credit note")}>
+              <FileMinus className="size-4" /> Make credit note
+            </DropdownMenuItem>
+          ) : null}
+          {openInvoice && can.writeOff ? (
+            <DropdownMenuItem onSelect={() => setMode("writeoff")}>
+              <FileMinus className="size-4" /> Write off what is owed
+            </DropdownMenuItem>
+          ) : null}
+          {doc.type === "quotation" && ["draft", "sent"].includes(doc.status) && can.edit ? (
+            <DropdownMenuItem disabled={busy} onSelect={() => run(markDocument(doc.id, doc.type, "cancelled"), "Cancelled")}>
+              <Ban className="size-4" /> Cancel quotation
+            </DropdownMenuItem>
+          ) : null}
+          {doc.type === "delivery_note" && ["draft", "issued"].includes(doc.status) && can.edit ? (
+            <DropdownMenuItem disabled={busy} onSelect={() => run(markDocument(doc.id, doc.type, "cancelled"), "Cancelled")}>
+              <Ban className="size-4" /> Cancel delivery note
+            </DropdownMenuItem>
+          ) : null}
+          {doc.publicUrl && can.edit ? (
+            <DropdownMenuItem disabled={busy} onSelect={() => run(revokeLink(doc.id, doc.type), "The customer link is off")}>
+              <Link2Off className="size-4" /> Turn the customer link off
+            </DropdownMenuItem>
+          ) : null}
+          {(doc.type === "invoice" || doc.type === "credit_note") && !draft && doc.status !== "void" && can.approve ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => setMode("void")}>
+                <Ban className="size-4" /> Void
+              </DropdownMenuItem>
+            </>
+          ) : null}
+          {draft && can.del ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={async () => {
+                  if (!window.confirm("Delete this draft?")) return;
+                  await run(deleteDraft(doc.id, doc.type), "Draft deleted", () => router.push(`/sales/${slug}`));
+                }}
+              >
+                <Trash2 className="size-4" /> Delete draft
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <SendDialog open={mode === "send" || mode === "remind"} reminder={mode === "remind"} onClose={() => setMode(null)} doc={doc} title={mode === "remind" ? "Send a reminder" : `${sendLabel} ${kind.label.toLowerCase()}`} emails={emails} phones={phones} busy={busy} onSend={(o) => run(sendDocument(doc.id, { ...o, reminder: mode === "remind" }), mode === "remind" ? "Reminder on its way" : draft ? `${kind.label} ${doc.type === "credit_note" ? "approved" : doc.type === "delivery_note" ? "issued" : "sent"}` : "Sent again", (d) => {
+        if (d.queued) toast.message(`${d.queued} message${d.queued > 1 ? "s" : ""} going out`);
+        router.refresh();
+      })} />
+      <ReasonDialog open={mode === "deliver"} title="Delivered" description="Who received the goods (name and position)." label="Received by" onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(markDocument(doc.id, doc.type, "delivered", { received_by: text }), "Marked delivered")} />
+      <ReasonDialog open={mode === "void"} title={`Void ${doc.number ?? ""}`} description="The document keeps its number and shows VOID. This cannot be undone." label="Reason" danger onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(voidDocument(doc.id, doc.type, text), "Voided")} />
+      <WriteOffDialog open={mode === "writeoff"} balance={doc.balance} currency={doc.currency} onClose={() => setMode(null)} busy={busy} onSubmit={(amount, reason) => run(writeOff(doc.id, amount, reason), "Written off with a credit note")} />
+    </div>
+  );
+}
+
+function SendDialog({ open, onClose, doc, title, emails, phones, busy, onSend, reminder }: { open: boolean; onClose: () => void; doc: ActionDoc; title: string; emails: Recipient[]; phones: Recipient[]; busy: boolean; reminder: boolean; onSend: (o: { emails: string[]; phones: string[]; note: string }) => void }) {
+  const [pickedE, setPickedE] = React.useState<string[]>(() => emails.slice(0, 3).map((e) => e.value));
+  const [pickedP, setPickedP] = React.useState<string[]>([]);
+  const [extra, setExtra] = React.useState("");
+  const [note, setNote] = React.useState("");
+  const all = [...pickedE, ...extra.split(/[,;\s]+/).filter(Boolean)];
+  const issueOnly = doc.type === "delivery_note" || doc.type === "credit_note";
+  return (
+    <Dialog open={open} onOpenChange={(o) => (o ? null : onClose())}>
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            {doc.status === "draft" ? "It gets its number now and can no longer be changed. " : ""}
+            The email carries the PDF and a link{doc.type === "invoice" ? `; amount due ${money(doc.balance, doc.currency)}` : ""}.{issueOnly ? " Sending to the customer is optional." : ""}
+          </DialogDescription>
+        </DialogHeader>
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">Email to</legend>
+          {emails.length === 0 ? <p className="text-sm text-muted-foreground">The customer has no email. Add one below or on the customer.</p> : null}
+          {emails.map((e) => (
+            <label key={e.value} className="flex items-center gap-2 text-sm">
+              <Checkbox checked={pickedE.includes(e.value)} onCheckedChange={(c) => setPickedE((s) => (c === true ? [...s, e.value] : s.filter((x) => x !== e.value)))} />
+              {e.label}
+            </label>
+          ))}
+          <Input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Other addresses, separated by commas" />
+        </fieldset>
+        {phones.length ? (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">SMS to</legend>
+            {phones.map((p) => (
+              <label key={p.value} className="flex items-center gap-2 text-sm">
+                <Checkbox checked={pickedP.includes(p.value)} onCheckedChange={(c) => setPickedP((s) => (c === true ? [...s, p.value] : s.filter((x) => x !== p.value)))} />
+                {p.label}
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+        <Field>
+          <FieldLabel htmlFor="note">Message (optional)</FieldLabel>
+          <Textarea id="note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={reminder ? "Kindly settle the balance this week." : "Thank you for your business."} />
+          <FieldDescription>Added to the email.</FieldDescription>
+        </Field>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={busy || (!issueOnly && all.length === 0 && pickedP.length === 0)} onClick={() => onSend({ emails: all, phones: pickedP, note })}>
+            <Send /> {all.length || pickedP.length ? `Send to ${all.length + pickedP.length}` : doc.type === "credit_note" ? "Approve" : "Issue"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ReasonDialog({ open, onClose, title, description, label, busy, onSubmit, danger }: { open: boolean; onClose: () => void; title: string; description: string; label: string; busy: boolean; danger?: boolean; onSubmit: (text: string) => void }) {
+  const [text, setText] = React.useState("");
+  return (
+    <Dialog open={open} onOpenChange={(o) => (o ? null : onClose())}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <Field>
+          <FieldLabel htmlFor="reason">{label}</FieldLabel>
+          <Input id="reason" value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+        </Field>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant={danger ? "destructive" : "default"} disabled={busy || !text.trim()} onClick={() => onSubmit(text.trim())}>
+            {title.split(" ")[0]}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function WriteOffDialog({ open, onClose, balance, currency, busy, onSubmit }: { open: boolean; onClose: () => void; balance: number; currency: string; busy: boolean; onSubmit: (amount: number, reason: string) => void }) {
+  const [amount, setAmount] = React.useState(String(balance));
+  const [reason, setReason] = React.useState("");
+  return (
+    <Dialog open={open} onOpenChange={(o) => (o ? null : onClose())}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Write off</DialogTitle>
+          <DialogDescription>An approved credit note takes the amount off the invoice. It counts as a bad debt in profit and loss.</DialogDescription>
+        </DialogHeader>
+        <Field>
+          <FieldLabel htmlFor="wo-amount">Amount ({currency})</FieldLabel>
+          <Input id="wo-amount" type="number" min={0} max={balance} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <FieldDescription>Owed: {money(balance, currency)}</FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="wo-reason">Reason</FieldLabel>
+          <Input id="wo-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="destructive" disabled={busy || !reason.trim() || !(Number(amount) > 0)} onClick={() => onSubmit(Number(amount), reason.trim())}>
+            Write off
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

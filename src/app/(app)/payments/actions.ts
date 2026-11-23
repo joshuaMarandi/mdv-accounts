@@ -1,0 +1,112 @@
+"use server";
+
+import { after } from "next/server";
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { rpc } from "@/lib/rpc";
+import { receiptMessage, statementMessage } from "@/lib/messaging/templates";
+import { dispatchOutbox } from "@/lib/messaging/dispatch";
+import type { ActionResult } from "@/lib/actions";
+
+export type PaymentInput = { customer_id: string; project_id?: string | null; payment_date: string; amount: number; currency: string; fx_rate: number; method: string; reference?: string; account_id?: string | null; notes?: string };
+
+const refresh = (id?: string) => {
+  revalidatePath("/payments");
+  if (id) revalidatePath(`/payments/${id}`);
+  revalidatePath("/sales/invoices");
+  revalidatePath("/dashboard");
+  revalidatePath("/customers");
+};
+
+function sendSoon() {
+  after(async () => {
+    await dispatchOutbox(25).catch((e) => console.error("[messages]", (e as Error).message));
+  });
+}
+
+/** Emails the receipt of a confirmed payment (with the PDF) to the addresses given. */
+async function queueReceipt(paymentId: string, emails: string[]): Promise<ActionResult<number>> {
+  const supabase = await createClient();
+  const { data: p } = await supabase.from("payments").select("receipt_number, amount, currency, payment_date, status, customer:customers(name, language), company_id").eq("id", paymentId).maybeSingle();
+  const pay = p as unknown as { receipt_number: string | null; amount: number; currency: string; payment_date: string; status: string; customer: { name: string; language: string } | null } | null;
+  if (!pay || pay.status !== "confirmed" || !pay.receipt_number) return { ok: false, error: "Only a confirmed payment has a receipt." };
+  const { data: co } = await supabase.from("companies").select("name, legal_name").maybeSingle();
+  const company = (co as { name: string; legal_name: string | null } | null)?.legal_name || (co as { name: string } | null)?.name || "MDV";
+  const msg = receiptMessage({ lang: (pay.customer?.language as "en" | "sw") ?? "en", receipt: pay.receipt_number, customerName: pay.customer?.name ?? "", company, amount: Number(pay.amount), currency: pay.currency, date: pay.payment_date });
+  let n = 0;
+  for (const email of [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))]) {
+    const r = await rpc("queue_message", { p_document: null, p_channel: "email", p_recipient: email, p_template: "receipt", p_subject: msg.subject, p_body: msg.text, p_data: { html: msg.html }, p_payment: paymentId });
+    if (!r.ok) return r;
+    n++;
+  }
+  if (n) sendSoon();
+  return { ok: true, data: n };
+}
+
+/** Records a payment, allocates it (given amounts, or the oldest invoices), confirms it, emails the receipt. */
+export async function recordPayment(p: PaymentInput, allocations: { invoice_id: string; amount: number }[] | null, confirm: boolean, receiptTo: string[]): Promise<ActionResult<{ id: string }>> {
+  const res = await rpc<string>("record_payment", { p, p_allocations: allocations && allocations.length ? allocations : null, p_confirm: confirm });
+  if (!res.ok) return res;
+  if (confirm && receiptTo.length) {
+    const q = await queueReceipt(res.data, receiptTo);
+    if (!q.ok) return { ok: false, error: `The payment is recorded, but the receipt was not sent: ${q.error}` };
+  }
+  refresh(res.data);
+  return { ok: true, data: { id: res.data } };
+}
+
+export async function confirmPayment(id: string, receiptTo: string[]): Promise<ActionResult<{ receipt: string }>> {
+  const res = await rpc<{ receipt_number: string }>("confirm_payment", { p_id: id });
+  if (!res.ok) return res;
+  if (receiptTo.length) await queueReceipt(id, receiptTo);
+  refresh(id);
+  return { ok: true, data: { receipt: res.data.receipt_number } };
+}
+
+export async function rejectPayment(id: string, reason: string): Promise<ActionResult> {
+  const res = await rpc("reject_payment", { p_id: id, p_reason: reason });
+  if (!res.ok) return res;
+  refresh(id);
+  return { ok: true, data: null };
+}
+
+export async function allocatePayment(id: string, allocations: { invoice_id: string; amount: number }[] | null): Promise<ActionResult<number>> {
+  const res = await rpc<number>("allocate_payment", { p_payment: id, p_allocations: allocations });
+  if (!res.ok) return res;
+  refresh(id);
+  return res;
+}
+
+export async function removeAllocation(allocationId: string, paymentId: string): Promise<ActionResult> {
+  const res = await rpc("remove_allocation", { p_id: allocationId });
+  if (!res.ok) return res;
+  refresh(paymentId);
+  return { ok: true, data: null };
+}
+
+export async function sendReceipt(id: string, emails: string[]): Promise<ActionResult<number>> {
+  return queueReceipt(id, emails);
+}
+
+/** Emails a customer's statement (PDF) for the dates shown. */
+export async function sendStatement(customerId: string, from: string, to: string, emails: string[]): Promise<ActionResult<number>> {
+  const supabase = await createClient();
+  const [{ data: rows, error }, { data: c }, { data: co }] = await Promise.all([
+    supabase.rpc("customer_statement", { p_customer: customerId, p_from: from, p_to: to }),
+    supabase.from("customers").select("name, language, currency").eq("id", customerId).maybeSingle(),
+    supabase.from("companies").select("name, legal_name").maybeSingle(),
+  ]);
+  if (error) return { ok: false, error: error.message };
+  const list = (rows ?? []) as { balance: number }[];
+  const cust = c as { name: string; language: string; currency: string } | null;
+  const company = (co as { name: string; legal_name: string | null } | null)?.legal_name || (co as { name: string } | null)?.name || "MDV";
+  const msg = statementMessage({ lang: (cust?.language as "en" | "sw") ?? "en", customerName: cust?.name ?? "", company, balance: Number(list[list.length - 1]?.balance ?? 0), currency: cust?.currency ?? "TZS", from, to });
+  let n = 0;
+  for (const email of [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))]) {
+    const r = await rpc("queue_message", { p_document: null, p_channel: "email", p_recipient: email, p_template: "statement", p_subject: msg.subject, p_body: msg.text, p_data: { html: msg.html, customer_id: customerId, from, to, rows: list } });
+    if (!r.ok) return r;
+    n++;
+  }
+  if (n) sendSoon();
+  return { ok: true, data: n };
+}

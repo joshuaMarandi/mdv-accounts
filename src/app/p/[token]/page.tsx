@@ -1,0 +1,47 @@
+import type { Metadata } from "next";
+import { Download } from "lucide-react";
+import { DocumentPreview } from "@/components/sales/document-preview";
+import { createClient } from "@/lib/supabase/server";
+import { appUrl } from "@/lib/app-url";
+import { docDataFromPublic } from "@/lib/data/documents";
+import { KINDS, money, slugFor } from "@/lib/sales";
+import { todayISO } from "@/lib/utils";
+
+export const metadata: Metadata = { title: "Document", robots: { index: false, follow: false } };
+
+/** The customer's view of a document from its link: the document, its balance, the PDF. No sign-in. */
+export default async function PublicDocumentPage({ params }: PageProps<"/p/[token]">) {
+  const { token } = await params;
+  const { data } = await (await createClient()).rpc("public_document", { p_token: token });
+  if (!data) {
+    return (
+      <main className="flex min-h-svh items-center justify-center bg-[#f4f3ee] p-6">
+        <div className="max-w-md rounded-xl border bg-white p-8 text-center">
+          <h1 className="text-xl font-semibold text-[#0f3d34]">This link is not valid any more</h1>
+          <p className="mt-2 text-sm text-[#55625e]">Ask the sender for a new copy of the document.</p>
+        </div>
+      </main>
+    );
+  }
+  const doc = docDataFromPublic(data as Record<string, unknown>, await appUrl(), token);
+  const d = doc.document;
+  const kind = KINDS[slugFor(d.type)];
+  return (
+    <main className="min-h-svh bg-[#f4f3ee] px-3 py-6 md:py-10">
+      <div className="mx-auto mb-4 flex max-w-[860px] flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm text-[#55625e]">{doc.company.legal_name || doc.company.name}</p>
+          <p className="text-lg font-semibold text-[#0f3d34]">
+            {kind.label} {d.number}
+            {d.type === "invoice" && Number(d.balance) > 0 && d.status !== "void" ? <span className="ml-2 text-base font-normal text-[#17211e]">· {money(d.balance, d.currency)} due</span> : null}
+          </p>
+        </div>
+        <a href={`/p/${token}/pdf`} className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#d98b1f] px-5 font-semibold text-[#2a1b00] shadow-[0_3px_0_0_#8a5410] active:translate-y-[3px] active:shadow-none">
+          <Download className="size-4" /> Download PDF
+        </a>
+      </div>
+      <DocumentPreview data={doc} today={todayISO()} />
+      <p className="mt-6 text-center text-xs text-[#55625e]">Sent through MDV Accounts</p>
+    </main>
+  );
+}
