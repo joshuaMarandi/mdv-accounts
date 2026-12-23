@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Check, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ReasonDialog } from "@/components/patterns/reason-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -213,23 +214,27 @@ export function PendingExpenses({ rows, canApprove }: { rows: { id: string; expe
               >
                 <Check /> Approve
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy === r.id}
-                onClick={async () => {
-                  const reason = window.prompt("Why is it rejected?");
-                  if (!reason?.trim()) return;
+              <ReasonDialog
+                title="Reject this expense?"
+                label="Why is it rejected?"
+                confirmLabel="Reject expense"
+                trigger={
+                  <Button size="sm" variant="outline" disabled={busy === r.id}>
+                    <X /> Reject
+                  </Button>
+                }
+                onConfirm={async (reason) => {
                   setBusy(r.id);
                   const res = await decideExpense(r.id, false, reason);
                   setBusy(null);
-                  if (!res.ok) return toast.error(res.error);
-                  toast.success("Rejected");
+                  if (!res.ok) {
+                    toast.error(res.error);
+                    return false;
+                  }
+                  toast.success("Expense rejected.");
                   router.refresh();
                 }}
-              >
-                <X /> Reject
-              </Button>
+              />
             </div>
           ) : null}
         </div>

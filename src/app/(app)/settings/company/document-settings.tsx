@@ -43,7 +43,7 @@ export function DocumentSettingsForm({ initial, canEdit }: { initial: DocSetting
         <div className="grid gap-4 md:grid-cols-2">
           {(["quotation", "invoice", "delivery_note", "credit_note"] as const).map((k) => (
             <Field key={k}>
-              <FieldLabel htmlFor={`terms-${k}`}>Default terms: {k.replace("_", " ")}</FieldLabel>
+              <FieldLabel htmlFor={`terms-${k}`}>Default terms and conditions: {k === "quotation" ? "quotation (proforma invoice)" : k.replace("_", " ")}</FieldLabel>
               <Textarea id={`terms-${k}`} rows={2} value={v.terms[k]} onChange={(e) => setV({ ...v, terms: { ...v.terms, [k]: e.target.value } })} />
             </Field>
           ))}

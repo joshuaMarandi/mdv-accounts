@@ -1,21 +1,34 @@
 -- Phase 1: users, roles and scopes, row security, audit log, soft delete only, the last director.
+-- Runs on its own: paste the whole file into the Supabase SQL Editor and Run, or `npm run test:db`.
+-- It makes its own test users and data inside one transaction and rolls it all back at the end,
+-- so nothing is saved. Run it on a database with no real documents yet: the checks expect the
+-- first numbers (INV-<year>-0001, RC-<year>-0001 ...). A failed check stops with 'FAILED: <what>'.
+begin;
+
 create or replace function pg_temp.check(p_name text, p_ok boolean) returns void language plpgsql as $$
 begin
-  if p_ok is distinct from true then
-    raise exception 'FAILED: %', p_name;
-  end if;
+  if p_ok is distinct from true then raise exception 'FAILED: %', p_name; end if;
 end $$;
-
 create or replace function pg_temp.as_user(p_user uuid) returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', p_user::text, true);
   perform set_config('role', 'authenticated', true);
 end $$;
-
 create or replace function pg_temp.as_admin() returns void language plpgsql as $$
 begin
   perform set_config('role', 'postgres', true);
   perform set_config('request.jwt.claim.sub', '', true);
+end $$;
+-- Expect an error whose hint is p_hint.
+create or replace function pg_temp.raises(p_sql text, p_hint text) returns boolean language plpgsql as $$
+declare v_hint text;
+begin
+  execute p_sql;
+  return false;
+exception when others then
+  get stacked diagnostics v_hint = pg_exception_hint;
+  if v_hint is distinct from p_hint then raise notice 'expected %, got % (%)', p_hint, v_hint, sqlerrm; end if;
+  return v_hint is not distinct from p_hint;
 end $$;
 
 do $t$
@@ -145,3 +158,6 @@ begin
 end $t$;
 
 select 'CORE TESTS PASSED' as result;
+
+rollback;
+select '01_core_tests.sql: all checks passed. Nothing was saved.' as result;

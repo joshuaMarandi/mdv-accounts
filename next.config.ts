@@ -36,6 +36,8 @@ const nextConfig: NextConfig = {
     staleTimes: { dynamic: 300, static: 300 },
     // Import only what is used from these packages.
     optimizePackageImports: ["recharts", "date-fns", "radix-ui", "@tanstack/react-table"],
+    // Logos, signatures and proof of payment (up to 5 MB each) are uploaded through server actions.
+    serverActions: { bodySizeLimit: "8mb" },
   },
   images: {
     remotePatterns: [

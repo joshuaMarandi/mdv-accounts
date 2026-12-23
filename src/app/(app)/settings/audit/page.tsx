@@ -19,7 +19,7 @@ function changes(r: AuditRow): string {
   if (!r.before || !r.after) return humanize(r.action);
   const keys = Object.keys(r.after).filter((k) => !SKIP.has(k) && JSON.stringify(r.before![k]) !== JSON.stringify(r.after![k]));
   if (!keys.length) return "No visible change";
-  return keys.map((k) => `${humanize(k)}: ${r.before![k] ?? "—"} → ${r.after![k] ?? "—"}`).join("; ");
+  return keys.map((k) => `${humanize(k)}: ${r.before![k] ?? "-"} → ${r.after![k] ?? "-"}`).join("; ");
 }
 
 /** Every create, change, delete and role change, newest first. Nothing here can be edited or removed. */

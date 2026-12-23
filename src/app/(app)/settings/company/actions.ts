@@ -4,6 +4,10 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { friendly, type ActionResult } from "@/lib/actions";
+import { getSession } from "@/lib/auth/session";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { logoPath } from "@/lib/logo";
+import { logoUrlFor } from "@/lib/branding";
 
 const schema = z.object({
   name: z.string().trim().min(1, "Enter the name"),
@@ -18,6 +22,7 @@ const schema = z.object({
   website: z.string().trim().optional(),
   base_currency: z.enum(["TZS", "USD"]),
   vat_rate: z.coerce.number().min(0).max(100),
+  vat_enabled: z.boolean(),
 });
 export type CompanyValues = z.input<typeof schema>;
 
@@ -42,6 +47,7 @@ export async function saveCompany(id: string, values: CompanyValues): Promise<Ac
       website: blank(v.website),
       base_currency: v.base_currency,
       vat_rate: v.vat_rate,
+      vat_enabled: v.vat_enabled,
     })
     .eq("id", id)
     .select("id");
@@ -67,5 +73,43 @@ export async function saveDocumentSettings(values: z.input<typeof docSchema>): P
   const { error } = await supabase.rpc("set_company_settings", { p_patch: parsed.data });
   if (error) return friendly(error);
   revalidatePath("/settings/company");
+  return { ok: true, data: null };
+}
+
+/** Checks the caller may change the company details, using their own client (row security). */
+async function companyEditor(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const session = await getSession();
+  if (!session?.company || session.company.id !== id || !session.can("settings.company", "edit")) return { ok: false, error: "You do not have permission to change the company details." };
+  return { ok: true };
+}
+
+/** Uploads the company logo (a PNG made in the browser, at most 2 MB) to file storage and uses it everywhere. */
+export async function uploadLogo(id: string, form: FormData): Promise<ActionResult<string>> {
+  const can = await companyEditor(id);
+  if (!can.ok) return can;
+  const file = form.get("logo");
+  if (!(file instanceof File) || !file.size) return { ok: false, error: "Choose an image." };
+  if (file.type !== "image/png") return { ok: false, error: "The logo must be a PNG image." };
+  if (file.size > 2 * 1024 * 1024) return { ok: false, error: "The logo must be under 2 MB." };
+  const admin = createAdminClient();
+  const { error: upErr } = await admin.storage.from("files").upload(logoPath(id), file, { contentType: "image/png", upsert: true, cacheControl: "60" });
+  if (upErr) return { ok: false, error: `The logo could not be stored: ${upErr.message}` };
+  const url = logoUrlFor(id, Date.now())!;
+  const supabase = await createClient();
+  const { error } = await supabase.from("companies").update({ logo_url: url }).eq("id", id);
+  if (error) return friendly(error);
+  revalidatePath("/", "layout");
+  return { ok: true, data: url };
+}
+
+/** Removes the company logo: documents and emails go back to the name alone. */
+export async function removeLogo(id: string): Promise<ActionResult> {
+  const can = await companyEditor(id);
+  if (!can.ok) return can;
+  await createAdminClient().storage.from("files").remove([logoPath(id)]);
+  const supabase = await createClient();
+  const { error } = await supabase.from("companies").update({ logo_url: null }).eq("id", id);
+  if (error) return friendly(error);
+  revalidatePath("/", "layout");
   return { ok: true, data: null };
 }

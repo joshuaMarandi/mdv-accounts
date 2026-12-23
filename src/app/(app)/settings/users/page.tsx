@@ -53,7 +53,7 @@ export default async function UsersPage() {
                       {ids.length ? ids.map((r) => <Badge key={r} variant="secondary">{roleName.get(r)}</Badge>) : <span className="text-sm text-muted-foreground">No role</span>}
                     </div>
                   </TableCell>
-                  <TableCell>{u.phone ?? "—"}</TableCell>
+                  <TableCell>{u.phone ?? "-"}</TableCell>
                   <TableCell>{u.last_seen_at ? formatDate(u.last_seen_at, true) : "Not yet"}</TableCell>
                   <TableCell>{u.is_active ? <Badge className="bg-success-bg text-success">On</Badge> : <Badge variant="secondary">Off</Badge>}</TableCell>
                   {canEdit ? (

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/patterns/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -201,21 +202,26 @@ export function PackageDialog({ pkg, projects, canDelete }: { pkg?: PackageRow; 
           </label>
           <DialogFooter className="gap-2">
             {pkg && canDelete ? (
-              <Button
-                type="button"
-                variant="ghost"
-                className="mr-auto text-danger"
-                onClick={async () => {
-                  if (!window.confirm(`Delete ${pkg.name}?`)) return;
+              <ConfirmDialog
+                title={`Delete ${pkg.name}?`}
+                confirmLabel="Delete package"
+                destructive
+                trigger={
+                  <Button type="button" variant="ghost" className="mr-auto text-danger">
+                    Delete
+                  </Button>
+                }
+                onConfirm={async () => {
                   const r = await deletePackage(pkg.id);
-                  if (!r.ok) return toast.error(r.error);
-                  toast.success("Package deleted");
+                  if (!r.ok) {
+                    toast.error(r.error);
+                    return;
+                  }
+                  toast.success("Package deleted.");
                   setOpen(false);
                   router.refresh();
                 }}
-              >
-                Delete
-              </Button>
+              />
             ) : null}
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel
@@ -494,12 +500,34 @@ export function SubscriptionActions({ sub, packages, canEdit }: { sub: SubLite; 
         </Button>
       ) : (
         <>
-          <Button variant="outline" className="h-10" disabled={busy} onClick={() => window.confirm("Cancel at the end of the period? No more invoices after it.") && act(() => cancelSubscription(sub.id, true), "It ends with this period")}>
-            Cancel at period end
-          </Button>
-          <Button variant="ghost" className="h-10 text-danger" disabled={busy} onClick={() => window.confirm("Cancel now? Invoices already sent stay as they are.") && act(() => cancelSubscription(sub.id, false), "Subscription cancelled")}>
-            Cancel now
-          </Button>
+          <ConfirmDialog
+            title="Cancel at the end of the period?"
+            description="No more invoices after it."
+            confirmLabel="Cancel at period end"
+            destructive
+            trigger={
+              <Button variant="outline" className="h-10" disabled={busy}>
+                Cancel at period end
+              </Button>
+            }
+            onConfirm={async () => {
+              await act(() => cancelSubscription(sub.id, true), "It ends with this period");
+            }}
+          />
+          <ConfirmDialog
+            title="Cancel now?"
+            description="Invoices already sent stay as they are."
+            confirmLabel="Cancel now"
+            destructive
+            trigger={
+              <Button variant="ghost" className="h-10 text-danger" disabled={busy}>
+                Cancel now
+              </Button>
+            }
+            onConfirm={async () => {
+              await act(() => cancelSubscription(sub.id, false), "Subscription cancelled");
+            }}
+          />
         </>
       )}
     </>

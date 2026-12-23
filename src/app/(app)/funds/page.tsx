@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rangeFromParams } from "@/lib/date-range";
 import { money } from "@/lib/sales";
 
-type Row = { project_id: string; code: string; name: string; received: number; spent: number; net: number; invoiced: number; budget: number; budget_used: number; outstanding: number };
+type Row = { project_id: string; code: string; name: string; received: number; spent: number; net: number; invoiced: number; budget: number; budget_used: number; outstanding: number; transferred_in: number; transferred_out: number };
 
 /** Every project's money: received, spent, net, invoiced, owed, budget left. This month unless other dates are chosen. */
 export default async function ProjectFundsPage({ searchParams }: PageProps<"/funds">) {
@@ -22,7 +22,7 @@ export default async function ProjectFundsPage({ searchParams }: PageProps<"/fun
   return (
     <>
       <HeaderDates first="month" defaultMonth />
-      <PageHeader title="Project funds" description={`Money in and out for each project, ${range.label}. Budget is the project's budget for the year; owed is what customers owe now. In TZS.`} />
+      <PageHeader title="Project funds" description={`Money in and out for each project, ${range.label}, with funds moved between projects on the CEO's approval (net = received - spent + in - out). Budget is the project's budget for the year; owed is what customers owe now. In TZS.`} />
       <Tiles
         tiles={[
           { label: "Received", value: money(sum("received")) },
@@ -41,6 +41,8 @@ export default async function ProjectFundsPage({ searchParams }: PageProps<"/fun
           { key: "invoiced", header: "Invoiced", kind: "money", currencyKey: "tzs" },
           { key: "received", header: "Received", kind: "money", currencyKey: "tzs" },
           { key: "spent", header: "Spent", kind: "money", currencyKey: "tzs" },
+          { key: "transferred_in", header: "From other projects", kind: "money", currencyKey: "tzs" },
+          { key: "transferred_out", header: "To other projects", kind: "money", currencyKey: "tzs" },
           { key: "net", header: "Net", kind: "money", currencyKey: "tzs" },
           { key: "outstanding", header: "Owed now", kind: "money", currencyKey: "tzs" },
           { key: "budget", header: "Budget (year)", kind: "money", currencyKey: "tzs" },

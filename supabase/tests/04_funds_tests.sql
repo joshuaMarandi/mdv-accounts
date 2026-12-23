@@ -1,4 +1,56 @@
 -- Phase 4: expenses, fund requests, budgets, accounts and transfers, reconciliation, figures.
+-- Runs on its own: paste the whole file into the Supabase SQL Editor and Run, or `npm run test:db`.
+-- It makes its own test users and data inside one transaction and rolls it all back at the end,
+-- so nothing is saved. Run it on a database with no real documents yet: the checks expect the
+-- first numbers (INV-<year>-0001, RC-<year>-0001 ...). A failed check stops with 'FAILED: <what>'.
+begin;
+
+create or replace function pg_temp.check(p_name text, p_ok boolean) returns void language plpgsql as $$
+begin
+  if p_ok is distinct from true then raise exception 'FAILED: %', p_name; end if;
+end $$;
+create or replace function pg_temp.as_user(p_user uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', p_user::text, true);
+  perform set_config('role', 'authenticated', true);
+end $$;
+create or replace function pg_temp.as_admin() returns void language plpgsql as $$
+begin
+  perform set_config('role', 'postgres', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+end $$;
+-- Expect an error whose hint is p_hint.
+create or replace function pg_temp.raises(p_sql text, p_hint text) returns boolean language plpgsql as $$
+declare v_hint text;
+begin
+  execute p_sql;
+  return false;
+exception when others then
+  get stacked diagnostics v_hint = pg_exception_hint;
+  if v_hint is distinct from p_hint then raise notice 'expected %, got % (%)', p_hint, v_hint, sqlerrm; end if;
+  return v_hint is not distinct from p_hint;
+end $$;
+
+-- The test users this file acts as (only inside this transaction).
+do $f$
+declare
+  co uuid := 'a0000000-0000-4000-8000-000000000001';
+begin
+  perform pg_temp.as_admin();
+  -- These checks use prices without VAT: VAT is switched off in the settings for this file.
+  update public.companies set vat_enabled = false where id = co;
+  insert into auth.users (id, email, raw_user_meta_data) values
+    ('d0000000-0000-4000-8000-000000000001', 'director@mdv.test', jsonb_build_object('full_name', 'Dora Director', 'company_id', co)),
+    ('e0000000-0000-4000-8000-000000000002', 'fm2@mdv.test', jsonb_build_object('full_name', 'Faraji Finance', 'company_id', co)),
+    ('e0000000-0000-4000-8000-000000000003', 'acc2@mdv.test', jsonb_build_object('full_name', 'Asha Accountant', 'company_id', co)),
+    ('e0000000-0000-4000-8000-000000000004', 'sales2@mdv.test', jsonb_build_object('full_name', 'Sefu Sales', 'company_id', co));
+  insert into public.user_roles (user_id, role_id) values
+    ('d0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001'),
+    ('e0000000-0000-4000-8000-000000000002', 'b0000000-0000-4000-8000-000000000002'),
+    ('e0000000-0000-4000-8000-000000000003', 'b0000000-0000-4000-8000-000000000003'),
+    ('e0000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000004');
+end $f$;
+
 do $t$
 declare
   co uuid := 'a0000000-0000-4000-8000-000000000001';
@@ -9,7 +61,7 @@ declare
   cat uuid;
   bank uuid;
   wallet uuid;
-  e1 uuid; e2 uuid; tmpl uuid; fr uuid; exp_paid uuid; cust uuid; pay uuid; line uuid;
+  e1 uuid; e2 uuid; tmpl uuid; fr uuid; exp_paid uuid; cust uuid; pay uuid; line uuid; prod uuid; inv uuid;
   v text;
   n integer;
   r jsonb;
@@ -43,8 +95,11 @@ begin
   perform pg_temp.check('the monthly expense is copied for this month', n = 1 and exists (select 1 from public.expenses where repeat_of = tmpl and repeat_period = date_trunc('month', current_date)::date));
   perform pg_temp.check('running again copies nothing more', public.run_recurring_expenses(current_date) = 0);
 
-  -- Fund request: finance manager, then director; paying records the expense.
+  -- Fund request: finance manager, then director; paying records the expense. FMS first receives
+  -- money (no account, so the account balances below are not touched) so it can cover the request.
   perform pg_temp.as_user(acc);
+  insert into public.customers (company_id, name) values (co, 'Funding Client') returning id into cust;
+  perform public.record_payment(jsonb_build_object('customer_id', cust, 'project_id', fms, 'amount', 5000000, 'method', 'cash'), null, true);
   insert into public.fund_requests (company_id, project_id, category_id, purpose, amount) values (co, fms, cat, 'Domain renewals 2027', 300000) returning id into fr;
   perform pg_temp.check('the accountant cannot approve a request', pg_temp.raises(format('select public.decide_fund_request(%L, true)', fr), 'permission_denied'));
   perform pg_temp.as_user(fm);
@@ -84,6 +139,12 @@ begin
   n := public.suggest_statement_matches(bank);
   perform pg_temp.check('the statement line is matched to the payment', n >= 1 and (select status = 'suggested' and matched_type = 'payment' and matched_id = pay from public.bank_statement_lines where id = line));
 
+  -- A sale of an FMS product this month, so the sales figures have something to show.
+  insert into public.products (company_id, project_id, code, name, unit, unit_price) values (co, fms, 'FMS-FIG', 'FMS, one month', 'month', 300000) returning id into prod;
+  inv := public.save_document(null, jsonb_build_object('type', 'invoice', 'customer_id', cust, 'project_id', fms, 'issue_date', current_date - 2),
+    jsonb_build_array(jsonb_build_object('product_id', prod, 'description', 'FMS, one month', 'quantity', 1, 'unit', 'month', 'unit_price', 300000, 'vat_rate', 0)));
+  perform public.issue_document(inv);
+
   -- Figures
   r := public.dashboard_summary(current_date - 30, current_date);
   perform pg_temp.check('the dashboard has its cards and 12 months', r ? 'invoiced' and r ? 'received' and r ? 'outstanding' and r ? 'advances' and jsonb_array_length(r -> 'months') = 12);
@@ -98,3 +159,6 @@ begin
 end $t$;
 
 select 'FUNDS TESTS PASSED' as result;
+
+rollback;
+select '04_funds_tests.sql: all checks passed. Nothing was saved.' as result;

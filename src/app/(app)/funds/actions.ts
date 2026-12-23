@@ -95,20 +95,29 @@ export async function deleteRecord(table: "expenses" | "transfers" | "budgets" |
 }
 
 // ---------------------------------------------------------------- fund requests
-export async function saveFundRequest(values: { project_id: string; category_id?: string | null; purpose: string; amount: number; needed_by?: string | null }): Promise<ActionResult> {
+/**
+ * A request for money. The database checks the project's balance: when it is short, a source project is
+ * required (holding enough) and the request waits for the CEO (status awaiting_ceo); otherwise it goes
+ * to the finance manager. Returns the status it got.
+ */
+export async function saveFundRequest(values: { project_id: string; category_id?: string | null; purpose: string; amount: number; needed_by?: string | null; source_project_id?: string | null }): Promise<ActionResult<string>> {
   if (!values.purpose.trim()) return { ok: false, error: "Say what the money is for." };
   if (!(values.amount > 0)) return { ok: false, error: "Enter the amount." };
   const supabase = await createClient();
-  const { error } = await supabase.from("fund_requests").insert({ ...values, purpose: values.purpose.trim(), category_id: values.category_id || null, needed_by: values.needed_by || null });
+  const { data, error } = await supabase
+    .from("fund_requests")
+    .insert({ ...values, purpose: values.purpose.trim(), category_id: values.category_id || null, needed_by: values.needed_by || null, source_project_id: values.source_project_id || null })
+    .select("status")
+    .single();
   if (error) return friendly(error);
   refresh("/funds/requests");
-  return { ok: true, data: null };
+  return { ok: true, data: (data as { status: string }).status };
 }
 
 export async function decideFundRequest(id: string, approve: boolean, reason?: string): Promise<ActionResult<string>> {
   const res = await rpc<string>("decide_fund_request", { p_id: id, p_approve: approve, p_reason: reason ?? null });
   if (!res.ok) return res;
-  refresh("/funds/requests");
+  refresh("/funds/requests", "/reports", "/settings/projects");
   return res;
 }
 

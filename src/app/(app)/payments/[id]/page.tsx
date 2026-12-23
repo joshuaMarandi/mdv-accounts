@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/shell/page-title";
 import { StatusChip } from "@/components/patterns/status-chip";
 import { PaymentActions } from "@/components/payments/payment-actions";
+import { ProofUpload } from "@/components/payments/proof-upload";
 import { requirePermission } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { METHODS, money, statusMeta } from "@/lib/sales";
@@ -21,12 +22,14 @@ export default async function PaymentPage({ params }: PageProps<"/payments/[id]"
   const { data } = await supabase.from("payments").select("*, customer:customers(name, email), project:projects(code, name), account:money_accounts(name)").eq("id", id).maybeSingle();
   if (!data) notFound();
   const p = data as unknown as Pay;
-  const [{ data: allocs }, { data: open }] = await Promise.all([
+  const [{ data: allocs }, { data: open }, { data: files }] = await Promise.all([
     supabase.from("allocations").select("id, amount, created_at, invoice:documents!allocations_invoice_id_fkey(id, number, total, balance, status)").eq("payment_id", id).is("deleted_at", null),
     p.status !== "rejected" && Number(p.unallocated) > 0
       ? supabase.from("documents").select("id, number, due_date, balance").eq("customer_id", p.customer_id).eq("type", "invoice").eq("currency", p.currency).in("status", ["sent", "partly_paid"]).is("deleted_at", null).order("due_date")
       : Promise.resolve({ data: [] }),
+    supabase.from("attachments").select("id, file_name, mime_type, size_bytes, created_at").eq("table_name", "payments").eq("row_id", id).is("deleted_at", null).order("created_at"),
   ]);
+  const proofs = (files ?? []) as { id: string; file_name: string; mime_type: string | null; size_bytes: number | null; created_at: string }[];
   const m = statusMeta(p.status);
   const canEdit = session.can("payments.received", "edit");
   return (
@@ -45,7 +48,7 @@ export default async function PaymentPage({ params }: PageProps<"/payments/[id]"
         }
       />
       <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
-        <section className="rounded-xl border bg-card p-5">
+        <section className="page-card p-5">
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">Payment</h2>
             <StatusChip status={p.status} tone={m.tone} label={m.label} />
@@ -57,9 +60,9 @@ export default async function PaymentPage({ params }: PageProps<"/payments/[id]"
               ["Amount", money(p.amount, p.currency)],
               ...(p.currency !== "TZS" ? [["In TZS", `${money(p.amount_tzs, "TZS")} at ${Number(p.fx_rate)}`]] : []),
               ["Method", METHODS[p.method] ?? p.method],
-              ["Reference", p.reference ?? "—"],
+              ["Reference", p.reference ?? "-"],
               ["Into account", p.account?.name ?? "Not set"],
-              ["Project", p.project ? `${p.project.code} · ${p.project.name}` : "—"],
+              ["Project", p.project ? `${p.project.code} · ${p.project.name}` : "-"],
               ["Recorded from", p.source === "api" ? "An MDV app" : p.source === "customer" ? "The customer" : "Here"],
               ["Receipt", p.receipt_number ?? "Given when confirmed"],
               ...(p.rejection_reason ? [["Rejected because", p.rejection_reason]] : []),
@@ -72,7 +75,7 @@ export default async function PaymentPage({ params }: PageProps<"/payments/[id]"
             ))}
           </dl>
         </section>
-        <section className="rounded-xl border bg-card p-5">
+        <section className="page-card p-5">
           <h2 className="font-semibold">Where the money went</h2>
           <ul className="mt-3 space-y-2 text-sm">
             {((allocs ?? []) as unknown as { id: string; amount: number; invoice: { id: string; number: string | null; balance: number; status: string } | null }[]).map((a) => (
@@ -81,7 +84,7 @@ export default async function PaymentPage({ params }: PageProps<"/payments/[id]"
                   <Link className="font-medium text-primary hover:underline" href={`/sales/invoices/${a.invoice?.id}`}>
                     {a.invoice?.number}
                   </Link>
-                  <span className="block text-xs text-muted-foreground">{a.invoice ? `${statusMeta(a.invoice.status).label}, owes ${money(a.invoice.balance, p.currency)}` : ""}</span>
+                  <span className="block text-xs text-muted-foreground">{a.invoice ? `${statusMeta(a.invoice.status, "invoice").label}, owes ${money(a.invoice.balance, p.currency)}` : ""}</span>
                 </span>
                 <span className="font-medium tabular-nums">{money(a.amount, p.currency)}</span>
               </li>
@@ -91,6 +94,29 @@ export default async function PaymentPage({ params }: PageProps<"/payments/[id]"
               <span className="font-medium tabular-nums">{money(p.unallocated, p.currency)}</span>
             </li>
           </ul>
+        </section>
+        <section className="page-card p-5 lg:col-span-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-semibold">Proof of payment</h2>
+            {session.can("payments.received", "create") ? <ProofUpload paymentId={id} /> : null}
+          </div>
+          {proofs.length ? (
+            <ul className="mt-3 space-y-2 text-sm">
+              {proofs.map((f) => (
+                <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+                  <a className="font-medium text-primary hover:underline" href={`/api/attachments/${f.id}`} target="_blank" rel="noopener">
+                    {f.file_name}
+                  </a>
+                  <span className="text-xs text-muted-foreground">
+                    {f.size_bytes ? `${Math.max(1, Math.round(f.size_bytes / 1024))} KB · ` : ""}
+                    {formatDate(f.created_at, true)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-muted-foreground">No proof attached yet.</p>
+          )}
         </section>
       </div>
     </>

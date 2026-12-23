@@ -53,9 +53,9 @@ export default async function PackagesPage() {
                 <TableCell className="text-right tabular-nums">{money(p.price_month, p.currency)}</TableCell>
                 <TableCell className="text-right tabular-nums">{money(p.price_quarter ?? Number(p.price_month) * 3, p.currency)}</TableCell>
                 <TableCell className="text-right tabular-nums">{money(p.price_year ?? Number(p.price_month) * 12, p.currency)}</TableCell>
-                <TableCell>{p.units_included ? `${p.units_included} ${p.unit_name}s` : "—"}</TableCell>
-                <TableCell className="text-right tabular-nums">{Number(p.extra_unit_price_month) ? `${money(p.extra_unit_price_month, p.currency)} / ${p.unit_name}` : "—"}</TableCell>
-                <TableCell className="text-right tabular-nums">{p.trial_days ? `${p.trial_days} days` : "—"}</TableCell>
+                <TableCell>{p.units_included ? `${p.units_included} ${p.unit_name}s` : "-"}</TableCell>
+                <TableCell className="text-right tabular-nums">{Number(p.extra_unit_price_month) ? `${money(p.extra_unit_price_month, p.currency)} / ${p.unit_name}` : "-"}</TableCell>
+                <TableCell className="text-right tabular-nums">{p.trial_days ? `${p.trial_days} days` : "-"}</TableCell>
                 <TableCell className="text-right tabular-nums">{used.get(p.id) ?? 0}</TableCell>
                 <TableCell>
                   <StatusChip status={p.active ? "active" : "draft"} tone={p.active ? "success" : "neutral"} label={p.active ? "Offered" : "Off"} />

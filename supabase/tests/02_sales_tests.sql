@@ -1,4 +1,10 @@
 -- Phase 2: customers, products, quotations, invoices, delivery notes, credit notes.
+-- Runs on its own: paste the whole file into the Supabase SQL Editor and Run, or `npm run test:db`.
+-- It makes its own test users and data inside one transaction and rolls it all back at the end,
+-- so nothing is saved. Run it on a database with no real documents yet: the checks expect the
+-- first numbers (INV-<year>-0001, RC-<year>-0001 ...). A failed check stops with 'FAILED: <what>'.
+begin;
+
 create or replace function pg_temp.check(p_name text, p_ok boolean) returns void language plpgsql as $$
 begin
   if p_ok is distinct from true then raise exception 'FAILED: %', p_name; end if;
@@ -57,18 +63,29 @@ begin
   insert into public.customer_contacts (company_id, customer_id, name, email) values (co, cust, 'Accounts', 'accounts@kahama.test');
   insert into public.products (company_id, project_id, code, name, unit, unit_price) values (co, fms, 'FMS-BUS-M', 'FMS Business, one month', 'month', 300000) returning id into prod;
 
-  -- A quotation: 12 months at 300,000 with 10% off (VAT 18%), and a VAT-exempt line.
-  qt := public.save_document(null, jsonb_build_object('type', 'quotation', 'customer_id', cust, 'project_id', fms, 'subject', 'FMS for 12 months', 'internal_note', 'secret'),
+  -- A quotation: 12 months at 300,000 and a training day, 10% off the document, VAT 18% (the setting).
+  -- Total 4,100,000; discount 410,000; after discount 3,690,000; VAT 664,200; grand total 4,354,200.
+  qt := public.save_document(null, jsonb_build_object('type', 'quotation', 'customer_id', cust, 'project_id', fms, 'subject', 'FMS for 12 months', 'internal_note', 'secret', 'discount_pct', 10),
     jsonb_build_array(
-      jsonb_build_object('product_id', prod, 'description', 'FMS Business', 'quantity', 12, 'unit', 'month', 'unit_price', 300000, 'discount_pct', 10, 'vat_rate', 18),
-      jsonb_build_object('description', 'Training day', 'quantity', 1, 'unit', 'day', 'unit_price', 500000, 'vat_rate', 0)));
-  perform pg_temp.check('quotation totals: subtotal, discount, VAT, total',
-    (select subtotal = 4100000 and discount_total = 360000 and vat_total = 583200 and total = 4323200 and status = 'draft' and number is null from public.documents where id = qt));
+      jsonb_build_object('product_id', prod, 'description', 'FMS Business', 'quantity', 12, 'unit', 'month', 'unit_price', 300000),
+      jsonb_build_object('description', 'Training day', 'quantity', 1, 'unit', 'day', 'unit_price', 500000)));
+  perform pg_temp.check('quotation totals: total, discount, after discount, VAT, grand total',
+    (select subtotal = 4100000 and discount_pct = 10 and discount_total = 410000 and subtotal - discount_total = 3690000 and vat_rate = 18 and vat_total = 664200 and total = 4354200
+      and status = 'draft' and number is null from public.documents where id = qt));
+  perform pg_temp.check('a line amount is quantity x price', (select line_total = 3600000 from public.document_lines where document_id = qt and description = 'FMS Business'));
 
-  -- Prices that already hold VAT.
-  sq := public.save_document(null, jsonb_build_object('type', 'quotation', 'customer_id', cust, 'prices_include_vat', true),
-    jsonb_build_array(jsonb_build_object('description', 'Item with VAT', 'quantity', 1, 'unit_price', 118000, 'vat_rate', 18)));
-  perform pg_temp.check('a price with VAT inside splits into 100,000 + 18,000', (select subtotal = 100000 and vat_total = 18000 and total = 118000 from public.documents where id = sq));
+  -- VAT switched off in the settings: the VAT line is 0.
+  perform pg_temp.as_admin();
+  update public.companies set vat_enabled = false where id = co;
+  perform pg_temp.as_user(acc);
+  sq := public.save_document(null, jsonb_build_object('type', 'quotation', 'customer_id', cust),
+    jsonb_build_array(jsonb_build_object('description', 'Item', 'quantity', 1, 'unit_price', 118000)));
+  perform pg_temp.check('with VAT off the VAT is 0', (select subtotal = 118000 and vat_rate = 0 and vat_total = 0 and total = 118000 from public.documents where id = sq));
+  perform pg_temp.as_admin();
+  update public.companies set vat_enabled = true where id = co;
+  perform pg_temp.as_user(acc);
+  perform public.save_document(sq, jsonb_build_object('type', 'quotation', 'customer_id', cust), jsonb_build_array(jsonb_build_object('description', 'Item', 'quantity', 1, 'unit_price', 118000)));
+  perform pg_temp.check('with VAT on again a saved draft takes the rate', (select vat_rate = 18 and vat_total = 21240 and total = 139240 from public.documents where id = sq));
 
   -- Sending gives the number, the validity and the public link.
   r := public.issue_document(qt);
@@ -88,7 +105,8 @@ begin
   -- Quotation to invoice, part then the rest.
   inv := public.convert_document(qt, 'invoice', array[(select id from public.document_lines where document_id = qt and description = 'Training day')]);
   perform pg_temp.check('the quotation is accepted when invoiced', (select status = 'accepted' from public.documents where id = qt));
-  perform pg_temp.check('the invoice links to its quotation and has only the chosen line', (select source_document_id = qt and total = 500000 from public.documents where id = inv));
+  perform pg_temp.check('the invoice links to its quotation, has only the chosen line and keeps its discount and VAT',
+    (select source_document_id = qt and discount_pct = 10 and vat_rate = 18 and total = 531000 from public.documents where id = inv));
   inv2 := public.convert_document(qt, 'invoice');
   perform pg_temp.check('the second invoice takes only what is not yet invoiced', (select total = 3823200 from public.documents where id = inv2) and (select count(*) from public.document_lines where document_id = inv2) = 1);
   perform pg_temp.check('nothing is left to invoice', pg_temp.raises(format('select public.convert_document(%L, %L)', qt, 'invoice'), 'nothing_left'));
@@ -148,3 +166,6 @@ begin
 end $t$;
 
 select 'SALES TESTS PASSED' as result;
+
+rollback;
+select '02_sales_tests.sql: all checks passed. Nothing was saved.' as result;

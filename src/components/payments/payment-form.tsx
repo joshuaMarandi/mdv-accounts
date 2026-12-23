@@ -32,6 +32,7 @@ export function PaymentForm({ customers, accounts, projects, presetCustomer, pre
   const [confirm, setConfirm] = React.useState(canConfirm);
   const [receipt, setReceipt] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
+  const [proof, setProof] = React.useState<File | null>(null);
 
   // The customer's open invoices in the payment's currency, oldest due first.
   React.useEffect(() => {
@@ -61,7 +62,7 @@ export function PaymentForm({ customers, accounts, projects, presetCustomer, pre
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the customer or currency changes
   }, [customerId, p.currency]);
 
-  const shown = customerId ? invoices : [];
+  const shown = React.useMemo(() => (customerId ? invoices : []), [customerId, invoices]);
   // The allocation: oldest first (the invoice opened from goes first), until the person changes it by hand.
   const auto = React.useMemo(() => {
     let left = Number(p.amount) || 0;
@@ -82,9 +83,13 @@ export function PaymentForm({ customers, accounts, projects, presetCustomer, pre
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!customerId) return toast.error("Choose the customer");
-    if (!(amount > 0)) return toast.error("Enter the amount");
-    if (credit < -0.004) return toast.error("More is allocated than was paid");
+    if (!customerId) return toast.error("Choose the customer.");
+    if (!(amount > 0)) return toast.error("Enter the amount.");
+    if (credit < -0.004) return toast.error("More is allocated than was paid.");
+    if (!proof) return toast.error("Attach the proof of payment (a PDF or a photo).");
+    if (proof.size > 5 * 1024 * 1024) return toast.error("Proof of payment must be under 5 MB.");
+    const form = new FormData();
+    form.set("proof", proof);
     setBusy(true);
     const allocations = Object.entries(alloc).map(([invoice_id, v]) => ({ invoice_id, amount: Number(v) })).filter((a) => a.amount > 0);
     const res = await recordPayment(
@@ -92,10 +97,12 @@ export function PaymentForm({ customers, accounts, projects, presetCustomer, pre
       allocations,
       confirm,
       confirm && receipt && customer?.email ? [customer.email] : [],
+      form,
     );
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
-    toast.success(confirm ? "Payment confirmed" : "Payment recorded as pending");
+    if (res.data.warning) toast.warning(res.data.warning);
+    else toast.success(confirm ? "Payment confirmed. The invoices are updated." : "Payment recorded as pending.");
     router.push(`/payments/${res.data.id}`);
     router.refresh();
   }
@@ -201,6 +208,11 @@ export function PaymentForm({ customers, accounts, projects, presetCustomer, pre
           <FieldLabel htmlFor="notes">Notes</FieldLabel>
           <Textarea id="notes" rows={1} value={p.notes} onChange={(e) => setP({ ...p, notes: e.target.value })} />
         </Field>
+        <Field className="md:col-span-3">
+          <FieldLabel htmlFor="proof">Proof of payment</FieldLabel>
+          <Input id="proof" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,image/heic,image/heif" required aria-required onChange={(e) => setProof(e.target.files?.[0] ?? null)} className="h-10 file:mr-3 file:font-medium" />
+          <FieldDescription>{proof ? `${proof.name} (${Math.max(1, Math.round(proof.size / 1024))} KB)` : "The bank slip, M-Pesa message screenshot or deposit receipt. PDF or photo, up to 5 MB."}</FieldDescription>
+        </Field>
       </section>
 
       <section className="space-y-3 rounded-xl border bg-card p-5">
@@ -264,11 +276,11 @@ export function PaymentForm({ customers, accounts, projects, presetCustomer, pre
         ) : null}
       </section>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={() => router.back()}>
+        <Button type="button" variant="outline" className="h-10" onClick={() => router.back()}>
           Cancel
         </Button>
-        <Button type="submit" disabled={busy}>
-          {confirm ? "Record and confirm" : "Record as pending"}
+        <Button type="submit" className="h-10" disabled={busy}>
+          {busy ? "Saving..." : confirm ? "Record and confirm" : "Record as pending"}
         </Button>
       </div>
     </form>

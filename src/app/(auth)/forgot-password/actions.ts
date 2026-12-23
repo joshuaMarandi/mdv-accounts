@@ -23,7 +23,7 @@ export async function requestPasswordReset(email: string): Promise<{ ok: true }>
       button: { label: "Choose a new password", url: authLink(await appUrl(), data.properties.hashed_token, "recovery") },
       note: "If you did not ask for this, ignore this email; your password stays as it is.",
     });
-    const sent = await sendMail({ to: address, subject: "Reset your MDV Accounts password", ...mail });
+    const sent = await sendMail({ to: address, subject: "Reset your MDV Accounts password", ...mail, noCc: true }); // a sign-in link: never copied to a shared mailbox
     if (!sent.ok) console.error("[password reset] email failed:", sent.error);
   } catch (e) {
     console.error("[password reset]", (e as Error).message);

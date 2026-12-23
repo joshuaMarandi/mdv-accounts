@@ -115,11 +115,37 @@ function loadLogo(url: string | null | undefined) {
   return logoCache.get(url)!;
 }
 
+/** DM Sans from /fonts, embedded in exported PDFs (helvetica if it cannot be loaded). */
+let dmSans: Promise<{ regular: string; bold: string } | null> | null = null;
+function loadDmSans() {
+  const b64 = async (url: string) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("font");
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  };
+  dmSans ??= Promise.all([b64("/fonts/DMSans-Regular.ttf"), b64("/fonts/DMSans-Bold.ttf")])
+    .then(([regular, bold]) => ({ regular, bold }))
+    .catch(() => null);
+  return dmSans;
+}
+
 export async function exportPdf(columns: ExportColumn[], rows: ExportRow[], filename: string, title?: string, ctx?: DocContext) {
   const [{ jsPDF }, autoTableMod, logo] = await Promise.all([import("jspdf"), import("jspdf-autotable"), loadLogo(ctx?.brand?.logoUrl)]);
   const autoTable = autoTableMod.default;
   const landscape = columns.length > 6;
   const doc = new jsPDF({ orientation: landscape ? "landscape" : "portrait", unit: "pt", format: "a4" });
+  const fonts = await loadDmSans();
+  let FONT = "helvetica";
+  if (fonts) {
+    doc.addFileToVFS("DMSans-Regular.ttf", fonts.regular);
+    doc.addFont("DMSans-Regular.ttf", "DMSans", "normal");
+    doc.addFileToVFS("DMSans-Bold.ttf", fonts.bold);
+    doc.addFont("DMSans-Bold.ttf", "DMSans", "bold");
+    FONT = "DMSans";
+  }
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 40;
@@ -143,20 +169,20 @@ export async function exportPdf(columns: ExportColumn[], rows: ExportRow[], file
     x = M + lw + 14;
   }
   doc.setTextColor(...BRAND.text);
-  doc.setFont("helvetica", "bold");
+  doc.setFont(FONT, "bold");
   doc.setFontSize(15);
   doc.text(brand?.name ?? SYSTEM_NAME, x, top + 14);
-  doc.setFont("helvetica", "normal");
+  doc.setFont(FONT, "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...BRAND.muted);
   brandLines(brand).forEach((line, i) => doc.text(line, x, top + 28 + i * 11));
 
   // Title block on the right
-  doc.setFont("helvetica", "bold");
+  doc.setFont(FONT, "bold");
   doc.setFontSize(13);
   doc.setTextColor(...BRAND.primary);
   doc.text(docTitle, W - M, top + 14, { align: "right" });
-  doc.setFont("helvetica", "normal");
+  doc.setFont(FONT, "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...BRAND.muted);
   let ry = top + 28;
@@ -177,7 +203,7 @@ export async function exportPdf(columns: ExportColumn[], rows: ExportRow[], file
     head: [columns.map((c) => c.header)],
     body: rows.map((r) => columns.map((c) => cellText(r[c.key]))),
     theme: "grid",
-    styles: { font: "helvetica", fontSize: 8, cellPadding: { top: 5, right: 6, bottom: 5, left: 6 }, textColor: BRAND.text, lineColor: BRAND.line, lineWidth: 0.4, overflow: "linebreak", valign: "middle" },
+    styles: { font: FONT, fontSize: 8, cellPadding: { top: 5, right: 6, bottom: 5, left: 6 }, textColor: BRAND.text, lineColor: BRAND.line, lineWidth: 0.4, overflow: "linebreak", valign: "middle" },
     headStyles: { fillColor: BRAND.primary, textColor: [255, 255, 255], fontStyle: "bold", lineColor: BRAND.primary },
     alternateRowStyles: { fillColor: BRAND.soft },
     margin: { left: M, right: M, top: 58, bottom: 44 },
@@ -186,11 +212,11 @@ export async function exportPdf(columns: ExportColumn[], rows: ExportRow[], file
       if (data.pageNumber > 1) {
         doc.setFillColor(...BRAND.dark);
         doc.rect(0, 0, W, 4, "F");
-        doc.setFont("helvetica", "bold");
+        doc.setFont(FONT, "bold");
         doc.setFontSize(9);
         doc.setTextColor(...BRAND.text);
         doc.text(brand?.name ?? SYSTEM_NAME, M, 30);
-        doc.setFont("helvetica", "normal");
+        doc.setFont(FONT, "normal");
         doc.setTextColor(...BRAND.muted);
         doc.text(docTitle, W - M, 30, { align: "right" });
         doc.setDrawColor(...BRAND.line);
@@ -207,7 +233,7 @@ export async function exportPdf(columns: ExportColumn[], rows: ExportRow[], file
     doc.setDrawColor(...BRAND.line);
     doc.setLineWidth(0.5);
     doc.line(M, H - 30, W - M, H - 30);
-    doc.setFont("helvetica", "normal");
+    doc.setFont(FONT, "normal");
     doc.setFontSize(7);
     doc.setTextColor(150, 158, 155);
     const who = ctx?.printedBy ? `Printed by ${ctx.printedBy} on ${printedAt}` : `Generated on ${printedAt}`;

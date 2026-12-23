@@ -69,7 +69,7 @@ export default async function ReconcilePage({ searchParams }: PageProps<"/funds/
                   <TableCell className="max-w-xs">{r.description}</TableCell>
                   <TableCell>{r.reference}</TableCell>
                   <TableCell className={`text-right tabular-nums ${r.amount < 0 ? "text-danger" : "text-success"}`}>{money(r.amount, currency)}</TableCell>
-                  <TableCell className="text-sm">{m ? m.href ? <Link className="text-primary hover:underline" href={m.href}>{m.text}</Link> : m.text : r.matched_type === "transfer" ? "Transfer" : "—"}</TableCell>
+                  <TableCell className="text-sm">{m ? m.href ? <Link className="text-primary hover:underline" href={m.href}>{m.text}</Link> : m.text : r.matched_type === "transfer" ? "Transfer" : "-"}</TableCell>
                   <TableCell>
                     <StatusChip status={st} tone={TONE[st] ?? "neutral"} label={LABEL[st] ?? r.status} />
                   </TableCell>

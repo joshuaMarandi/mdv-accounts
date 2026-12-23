@@ -65,11 +65,11 @@ export default async function SubscriptionPage({ params }: PageProps<"/subscript
           <dl className="mt-4 grid grid-cols-[10rem_1fr] gap-y-2 text-sm">
             {[
               ["Customer", <Link key="c" className="text-primary hover:underline" href={`/customers/${s.customer_id}`}>{s.customer?.name}</Link>],
-              ["Package", s.package?.name ?? "—"],
-              ["Project", s.project ? `${s.project.code} · ${s.project.name}` : "—"],
+              ["Package", s.package?.name ?? "-"],
+              ["Project", s.project ? `${s.project.code} · ${s.project.name}` : "-"],
               ["Started", formatDate(s.start_date)],
               ...(s.trial_ends_on ? [["Trial ends", formatDate(s.trial_ends_on)]] : []),
-              ["Next period starts", s.status === "cancelled" ? "—" : formatDate(s.next_billing_date)],
+              ["Next period starts", s.status === "cancelled" ? "-" : formatDate(s.next_billing_date)],
               ["Invoices", s.auto_invoice ? "Made and sent by themselves" : "Not automatic"],
               ["Sent to", s.billing_emails.length ? s.billing_emails.join(", ") : (s.customer?.email ?? "No email")],
               ...(s.billing_phones.length ? [["SMS to", s.billing_phones.join(", ")]] : []),

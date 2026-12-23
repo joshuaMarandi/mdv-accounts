@@ -23,6 +23,8 @@ export type DocInput = {
   currency?: string;
   fx_rate?: number | string;
   prices_include_vat?: boolean;
+  /** The discount on the whole document, a percentage (0 to 100). */
+  discount_pct?: number | string;
   reference?: string | null;
   subject?: string | null;
   notes?: string | null;
@@ -38,6 +40,8 @@ const refresh = (type: string, id?: string) => {
   revalidatePath("/dashboard");
 };
 
+const actionUrl = (base: string, token: string | null | undefined) => (token ? `${base}/q/${token}` : null);
+
 /** Sends the outbox right after the response, so the customer gets the email within seconds. */
 function sendSoon() {
   after(async () => {
@@ -52,6 +56,8 @@ function sendSoon() {
 export async function saveDocument(id: string | null, doc: DocInput, lines: LineInput[]): Promise<ActionResult<{ id: string }>> {
   const res = await rpc<string>("save_document", { p_id: id, p_doc: doc, p_lines: lines });
   if (!res.ok) return res;
+  // A new quotation is announced to the office mailbox (queued by the database): send it now.
+  if (!id && doc.type === "quotation") sendSoon();
   refresh(doc.type, res.data);
   return { ok: true, data: { id: res.data } };
 }
@@ -61,7 +67,7 @@ export async function saveDocument(id: string | null, doc: DocInput, lines: Line
  * then the email (with the PDF) and the SMS go to the recipients chosen.
  */
 export async function sendDocument(id: string, opts: { emails: string[]; phones: string[]; note?: string; reminder?: boolean }): Promise<ActionResult<{ number: string; queued: number }>> {
-  const issued = await rpc<{ number: string; status: string; public_token: string }>("issue_document", { p_id: id });
+  const issued = await rpc<{ number: string; status: string; public_token: string; action_token?: string | null; revision?: number }>("issue_document", { p_id: id });
   if (!issued.ok) return issued;
   const supabase = await createClient();
   const base = await appUrl();
@@ -82,6 +88,9 @@ export async function sendDocument(id: string, opts: { emails: string[]; phones:
     url: data.publicUrl ?? null,
     note: opts.note?.trim() || undefined,
     reminder: opts.reminder,
+    // A quotation carries Accept and Reject buttons (its own token, no sign-in).
+    respondUrl: data.document.type === "quotation" && data.document.status === "sent" && base ? actionUrl(base, issued.data.action_token ?? (data.raw as { action_token?: string | null }).action_token) : null,
+    revision: Number(issued.data.revision ?? data.document.revision ?? 1),
   });
   let queued = 0;
   for (const email of [...new Set(opts.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))]) {
@@ -108,6 +117,14 @@ export async function markDocument(id: string, type: string, status: string, det
   return { ok: true, data: null };
 }
 
+/** A declined quotation goes back to a draft as the next revision, with the same number. */
+export async function reviseQuotation(id: string): Promise<ActionResult<number>> {
+  const res = await rpc<number>("revise_quotation", { p_id: id });
+  if (!res.ok) return res;
+  refresh("quotation", id);
+  return res;
+}
+
 export async function voidDocument(id: string, type: string, reason: string): Promise<ActionResult> {
   const res = await rpc("void_document", { p_id: id, p_reason: reason });
   if (!res.ok) return res;
@@ -119,7 +136,7 @@ export async function convertDocument(id: string, toType: string, lineIds: strin
   const res = await rpc<string>("convert_document", { p_id: id, p_type: toType, p_lines: lineIds });
   if (!res.ok) return res;
   revalidatePath(`/sales/${slugFor(toType)}`);
-  return { ok: true, data: { id: res.data, href: `/sales/${slugFor(toType)}/${res.data}/edit` } };
+  return { ok: true, data: { id: res.data, href: `/sales/${slugFor(toType)}/${res.data}?edit=1` } };
 }
 
 export async function deleteDraft(id: string, type: string): Promise<ActionResult> {

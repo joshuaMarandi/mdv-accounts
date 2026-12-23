@@ -15,7 +15,8 @@ import {
   getSortedRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Inbox, MoreHorizontal, Search, Settings2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Filter, Inbox, MoreHorizontal, Search, Settings2, X } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -95,6 +96,7 @@ export function DataTable<T extends Record<string, unknown>>({
   dense,
   dateFilter = true,
 }: DataTableProps<T>) {
+  "use no memo";
   const router = useRouter();
   const session = useSession();
   const [sorting, setSorting] = React.useState<SortingState>([]);
@@ -179,6 +181,7 @@ export function DataTable<T extends Record<string, unknown>>({
     ];
   }, [columns, rowActions]);
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table is not compiler-safe; this component opts out ("use no memo")
   const table = useReactTable({
     data: rowsInRange,
     columns: allColumns,
@@ -193,6 +196,7 @@ export function DataTable<T extends Record<string, unknown>>({
     getPaginationRowModel: getPaginationRowModel(),
     getRowId,
     initialState: { pagination: { pageSize } },
+    defaultColumn: { filterFn: "equalsString" },
     globalFilterFn: (row, _columnId, filterValue) => {
       const q = String(filterValue ?? "").toLowerCase();
       if (!q) return true;
@@ -202,6 +206,32 @@ export function DataTable<T extends Record<string, unknown>>({
   });
 
   const statusFilter = statusColumn ? (table.getColumn(statusColumn)?.getFilterValue() as string | undefined) : undefined;
+  const headerText = (id: string) => {
+    const h = table.getColumn(id)?.columnDef.header;
+    return typeof h === "string" ? h : id;
+  };
+  // Columns worth a filter: text values with a short list of choices (customer, project, method...).
+  const coreRows = table.getCoreRowModel().rows;
+  const filterable = table
+    .getAllLeafColumns()
+    .filter((c) => c.id !== "_actions" && c.id !== statusColumn && c.getCanFilter() && typeof c.columnDef.header === "string")
+    .map((c) => {
+      const values = new Set<string>();
+      let textOnly = true;
+      for (const r of coreRows) {
+        const v = r.getValue(c.id);
+        if (v === null || v === undefined || v === "") continue;
+        if (typeof v !== "string" || /^\d{4}-\d{2}-\d{2}/.test(v)) {
+          textOnly = false;
+          break;
+        }
+        values.add(v);
+        if (values.size > 30) break;
+      }
+      return { id: c.id, label: headerText(c.id), values: textOnly && values.size >= 2 && values.size <= 30 ? [...values].sort((a, b) => a.localeCompare(b)) : [] };
+    })
+    .filter((c) => c.values.length);
+  const activeFilters = columnFilters.filter((f) => f.id !== statusColumn && f.value !== undefined && f.value !== "");
   const statuses = statusOptions ?? (statusColumn ? Array.from(new Set(data.map((d) => String(d[statusColumn] ?? "")).filter(Boolean))) : []);
 
   async function doExport(kind: "csv" | "xlsx" | "pdf") {
@@ -221,6 +251,9 @@ export function DataTable<T extends Record<string, unknown>>({
 
   const filtered = table.getFilteredRowModel().rows.length;
   const pageCount = table.getPageCount();
+  const { pageIndex, pageSize: size } = table.getState().pagination;
+  const firstRow = filtered ? pageIndex * size + 1 : 0;
+  const lastRow = Math.min(filtered, (pageIndex + 1) * size);
 
   return (
     <div className="page-card overflow-hidden">
@@ -229,6 +262,39 @@ export function DataTable<T extends Record<string, unknown>>({
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input value={globalFilter} onChange={(e) => setGlobalFilter(e.target.value)} placeholder={t("table.search")} aria-label={t("table.search")} className="h-10 pl-9" />
         </div>
+        {filterable.length ? (
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className="h-10">
+                <Filter /> {t("table.filter")}
+                {activeFilters.length ? <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground tabular-nums">{activeFilters.length}</span> : null}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-72 space-y-3">
+              {filterable.map((f) => {
+                const current = (table.getColumn(f.id)?.getFilterValue() as string | undefined) ?? "";
+                return (
+                  <div key={f.id} className="space-y-1">
+                    <p className="text-xs font-medium">{f.label}</p>
+                    <Select value={current || "__all__"} onValueChange={(v) => table.getColumn(f.id)?.setFilterValue(v === "__all__" ? undefined : v)}>
+                      <SelectTrigger className="h-10 w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__all__">{t("table.all")}</SelectItem>
+                        {f.values.map((v) => (
+                          <SelectItem key={v} value={v}>
+                            {v}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                );
+              })}
+            </PopoverContent>
+          </Popover>
+        ) : null}
         {statusColumn && statuses.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("common.status")}>
             {statuses.map((s) => {
@@ -299,6 +365,25 @@ export function DataTable<T extends Record<string, unknown>>({
         </div>
       </div>
 
+      {activeFilters.length ? (
+        <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+          {activeFilters.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => table.getColumn(f.id)?.setFilterValue(undefined)}
+              className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-card px-2.5 py-1 text-xs hover:border-primary"
+              aria-label={`${t("table.remove_filter")}: ${headerText(f.id)} ${String(f.value)}`}
+            >
+              <span className="text-muted-foreground">{headerText(f.id)}:</span> {String(f.value)}
+              <X className="size-3.5" />
+            </button>
+          ))}
+          <Button variant="ghost" size="sm" onClick={() => setColumnFilters((fs) => fs.filter((f) => f.id === statusColumn))}>
+            {t("table.clear")}
+          </Button>
+        </div>
+      ) : null}
       <div className="overflow-x-auto">
         <Table className={dense ? "text-xs" : undefined}>
           <TableHeader className="sticky top-0 z-10 bg-card">
@@ -310,12 +395,12 @@ export function DataTable<T extends Record<string, unknown>>({
                   return (
                     <TableHead key={h.id} className="whitespace-nowrap">
                       {h.isPlaceholder ? null : canSort ? (
-                        <button type="button" className="inline-flex items-center gap-1 font-medium hover:text-foreground" onClick={h.column.getToggleSortingHandler()} aria-label={sorted === "asc" ? t("table.sort_desc") : t("table.sort_asc")}>
-                          {flexRender(h.column.columnDef.header, h.getContext())}
+                        <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={h.column.getToggleSortingHandler()} aria-label={sorted === "asc" ? t("table.sort_desc") : t("table.sort_asc")}>
+                          <span className="th-text">{flexRender(h.column.columnDef.header, h.getContext())}</span>
                           {sorted === "asc" ? <ArrowUp className="size-3.5" /> : sorted === "desc" ? <ArrowDown className="size-3.5" /> : <ArrowUpDown className="size-3.5 opacity-40" />}
                         </button>
                       ) : (
-                        flexRender(h.column.columnDef.header, h.getContext())
+                        <span className="th-text">{flexRender(h.column.columnDef.header, h.getContext())}</span>
                       )}
                     </TableHead>
                   );
@@ -369,7 +454,7 @@ export function DataTable<T extends Record<string, unknown>>({
       </div>
 
       <div className="flex flex-col gap-2 border-t p-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-        <span>{t("common.results", { count: filtered })}</span>
+        <span className="tabular-nums">{t("table.range", { from: firstRow, to: lastRow, count: filtered })}</span>
         <div className="flex items-center gap-2">
           <span className="hidden sm:inline">{t("common.rows_per_page")}</span>
           <Select value={String(table.getState().pagination.pageSize)} onValueChange={(v) => table.setPageSize(Number(v))}>

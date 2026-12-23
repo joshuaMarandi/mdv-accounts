@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/patterns/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -126,20 +127,26 @@ export function ProductDialog({ product, projects, canDelete }: { product?: Prod
           </label>
           <DialogFooter className="gap-2">
             {product && canDelete ? (
-              <Button
-                type="button"
-                variant="ghost"
-                className="mr-auto text-danger"
-                onClick={async () => {
-                  if (!window.confirm(`Delete ${product.name}?`)) return;
+              <ConfirmDialog
+                title={`Delete ${product.name}?`}
+                confirmLabel="Delete"
+                destructive
+                trigger={
+                  <Button type="button" variant="ghost" className="mr-auto text-danger">
+                    <Trash2 /> Delete
+                  </Button>
+                }
+                onConfirm={async () => {
                   const r = await deleteProduct(product.id);
-                  if (!r.ok) return toast.error(r.error);
+                  if (!r.ok) {
+                    toast.error(r.error);
+                    return;
+                  }
+                  toast.success("Product deleted.");
                   setOpen(false);
                   router.refresh();
                 }}
-              >
-                <Trash2 /> Delete
-              </Button>
+              />
             ) : null}
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel

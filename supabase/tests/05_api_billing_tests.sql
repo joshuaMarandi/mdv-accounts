@@ -1,4 +1,54 @@
 -- Phase 5: packages, subscriptions, automatic invoicing, proration, suspension, the API, sandbox, webhooks.
+-- Runs on its own: paste the whole file into the Supabase SQL Editor and Run, or `npm run test:db`.
+-- It makes its own test users and data inside one transaction and rolls it all back at the end,
+-- so nothing is saved. Run it on a database with no real documents yet: the checks expect the
+-- first numbers (INV-<year>-0001, RC-<year>-0001 ...). A failed check stops with 'FAILED: <what>'.
+begin;
+
+create or replace function pg_temp.check(p_name text, p_ok boolean) returns void language plpgsql as $$
+begin
+  if p_ok is distinct from true then raise exception 'FAILED: %', p_name; end if;
+end $$;
+create or replace function pg_temp.as_user(p_user uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', p_user::text, true);
+  perform set_config('role', 'authenticated', true);
+end $$;
+create or replace function pg_temp.as_admin() returns void language plpgsql as $$
+begin
+  perform set_config('role', 'postgres', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+end $$;
+-- Expect an error whose hint is p_hint.
+create or replace function pg_temp.raises(p_sql text, p_hint text) returns boolean language plpgsql as $$
+declare v_hint text;
+begin
+  execute p_sql;
+  return false;
+exception when others then
+  get stacked diagnostics v_hint = pg_exception_hint;
+  if v_hint is distinct from p_hint then raise notice 'expected %, got % (%)', p_hint, v_hint, sqlerrm; end if;
+  return v_hint is not distinct from p_hint;
+end $$;
+
+-- The test users this file acts as (only inside this transaction).
+do $f$
+declare
+  co uuid := 'a0000000-0000-4000-8000-000000000001';
+begin
+  perform pg_temp.as_admin();
+  insert into auth.users (id, email, raw_user_meta_data) values
+    ('d0000000-0000-4000-8000-000000000001', 'director@mdv.test', jsonb_build_object('full_name', 'Dora Director', 'company_id', co)),
+    ('e0000000-0000-4000-8000-000000000002', 'fm2@mdv.test', jsonb_build_object('full_name', 'Faraji Finance', 'company_id', co)),
+    ('e0000000-0000-4000-8000-000000000003', 'acc2@mdv.test', jsonb_build_object('full_name', 'Asha Accountant', 'company_id', co)),
+    ('e0000000-0000-4000-8000-000000000004', 'sales2@mdv.test', jsonb_build_object('full_name', 'Sefu Sales', 'company_id', co));
+  insert into public.user_roles (user_id, role_id) values
+    ('d0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001'),
+    ('e0000000-0000-4000-8000-000000000002', 'b0000000-0000-4000-8000-000000000002'),
+    ('e0000000-0000-4000-8000-000000000003', 'b0000000-0000-4000-8000-000000000003'),
+    ('e0000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000004');
+end $f$;
+
 do $t$
 declare
   co uuid := 'a0000000-0000-4000-8000-000000000001';
@@ -125,7 +175,8 @@ begin
   s := public.api_create_subscription(app, 'live', '{"customer":"company-21","package":"quarter","cycle":"quarterly","trial":false,"external_id":"sub-q"}'::jsonb);
   perform pg_temp.as_admin();
   perform public.run_billing(current_date);
-  perform pg_temp.check('a quarter is invoiced at the quarter price', (select total = 110000 and period_end = (current_date + interval '3 months' - interval '1 day')::date
+  -- VAT follows the company setting (18%), whatever the package says.
+  perform pg_temp.check('a quarter is invoiced at the quarter price', (select subtotal = 110000 and vat_total = 19800 and total = 129800 and period_end = (current_date + interval '3 months' - interval '1 day')::date
     from public.documents where subscription_id = (s ->> 'id')::uuid and billing_kind = 'period'));
   perform pg_temp.check('the next quarter starts in three months', (select next_billing_date = (current_date + interval '3 months')::date from public.subscriptions where id = (s ->> 'id')::uuid));
 
@@ -162,3 +213,6 @@ begin
   perform pg_temp.check('staff cannot write keys directly', not has_table_privilege('authenticated', 'public.api_keys', 'insert'));
   raise notice 'API AND BILLING TESTS PASSED';
 end $t$;
+
+rollback;
+select '05_api_billing_tests.sql: all checks passed. Nothing was saved.' as result;

@@ -43,7 +43,7 @@ export default async function ProjectsPage() {
                   {p.is_default ? <span className="ml-2 text-xs text-muted-foreground">(default for documents not tied to an app)</span> : null}
                   {p.description ? <span className="block text-xs text-muted-foreground">{p.description}</span> : null}
                 </TableCell>
-                <TableCell>{p.lead_id ? names.get(p.lead_id) ?? "—" : "—"}</TableCell>
+                <TableCell>{p.lead_id ? names.get(p.lead_id) ?? "-" : "-"}</TableCell>
                 <TableCell className="text-right tabular-nums">{p.members.length}</TableCell>
                 <TableCell>{p.active ? <Badge className="bg-success-bg text-success">Active</Badge> : <Badge variant="secondary">Inactive</Badge>}</TableCell>
                 {canEdit ? (

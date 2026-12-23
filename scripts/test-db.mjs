@@ -118,6 +118,8 @@ try {
       } catch (e) {
         console.log("FAIL  test", path.basename(file), ":", e.message, e.where ? `\n      where: ${e.where}` : "");
         exitCode = 1;
+        // Each test file runs in its own transaction; end it so the next file starts clean.
+        await client.query("rollback").catch(() => {});
       }
     }
   }

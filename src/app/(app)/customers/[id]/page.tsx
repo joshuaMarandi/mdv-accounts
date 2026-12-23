@@ -142,7 +142,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
             ].map(([k, v]) => (
               <div key={k} className="contents">
                 <dt className="text-muted-foreground">{k}</dt>
-                <dd>{v || "—"}</dd>
+                <dd>{v || "-"}</dd>
               </div>
             ))}
           </dl>

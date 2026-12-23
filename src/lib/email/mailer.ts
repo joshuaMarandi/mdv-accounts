@@ -1,5 +1,8 @@
 import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { companyLogoBytes } from "@/lib/logo";
+import { LOGO_SLOT } from "@/lib/email/layout";
 
 /**
  * SMTP sender. Defaults suit Gmail with an app password:
@@ -27,8 +30,46 @@ export function emailConfigured() {
   return config() !== null;
 }
 
-export type MailAttachment = { filename: string; content: Buffer; contentType?: string };
-export type MailMessage = { to: string | string[]; cc?: string[]; subject: string; html: string; text: string; attachments?: MailAttachment[] };
+export type MailAttachment = { filename: string; content: Buffer; contentType?: string; cid?: string };
+export type MailMessage = {
+  to: string | string[];
+  cc?: string[];
+  subject: string;
+  html: string;
+  text: string;
+  attachments?: MailAttachment[];
+  /** Whose logo goes in the header (the main company when not given). */
+  companyId?: string | null;
+  /** No copy to the office mailbox: sign-in links, or mail already addressed to it. */
+  noCc?: boolean;
+};
+
+/** Every email is copied to the office mailbox (MAIL_CC, default info@mdvfleet.co.tz; "off" turns it off). */
+export function officeCc(): string | null {
+  const v = (process.env.MAIL_CC ?? "info@mdvfleet.co.tz").trim();
+  return !v || v.toLowerCase() === "off" ? null : v.toLowerCase();
+}
+
+/** The main company (not an API sandbox), for mail sent outside any company (password reset). */
+async function mainCompanyId(): Promise<string | null> {
+  try {
+    const { data } = await createAdminClient().from("companies").select("id").is("settings->sandbox_of", null).order("created_at").limit(1).maybeSingle();
+    return (data as { id: string } | null)?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Puts the company logo in the header slot (as an inline image), or empties the slot when there is none. */
+async function withLogo(message: MailMessage): Promise<{ html: string; attachments: MailAttachment[] }> {
+  const attachments = [...(message.attachments ?? [])];
+  if (!message.html.includes(LOGO_SLOT)) return { html: message.html, attachments };
+  const bytes = await companyLogoBytes(message.companyId ?? (await mainCompanyId()));
+  if (!bytes) return { html: message.html.replaceAll(LOGO_SLOT, ""), attachments };
+  attachments.push({ filename: "logo.png", content: Buffer.from(bytes), contentType: "image/png", cid: "company-logo" });
+  const img = `<img src="cid:company-logo" alt="" style="display:block;max-height:48px;max-width:160px;margin:0 0 10px;border:0">`;
+  return { html: message.html.replaceAll(LOGO_SLOT, img), attachments };
+}
 export type MailResult = { ok: true } | { ok: false; error: string };
 
 export async function sendMail(message: MailMessage): Promise<MailResult> {
@@ -40,7 +81,11 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
     transporter = nodemailer.createTransport({ host: c.host, port: c.port, secure: c.secure, auth: c.auth, pool: true, maxConnections: 3 });
   }
   try {
-    await transporter.sendMail({ from: c.from, replyTo: c.replyTo, to: message.to, cc: message.cc?.length ? message.cc : undefined, subject: message.subject, html: message.html, text: message.text, attachments: message.attachments });
+    const to = (Array.isArray(message.to) ? message.to : [message.to]).map((x) => x.toLowerCase());
+    const office = message.noCc ? null : officeCc();
+    const cc = [...new Set([...(message.cc ?? []), ...(office ? [office] : [])].map((x) => x.toLowerCase()))].filter((x) => !to.includes(x));
+    const { html, attachments } = await withLogo(message);
+    await transporter.sendMail({ from: c.from, replyTo: c.replyTo, to: message.to, cc: cc.length ? cc : undefined, subject: message.subject, html, text: message.text, attachments: attachments.length ? attachments : undefined });
     return { ok: true };
   } catch (e) {
     const err = e as { message?: string; responseCode?: number };

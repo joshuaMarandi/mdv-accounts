@@ -52,7 +52,7 @@ export async function inviteUser(values: InviteValues): Promise<ActionResult<{ e
     button: { label: "Choose my password", url: authLink(await appUrl(), data.properties.hashed_token, "invite") },
     note: "The link works once. If it has expired, use \"Forgot your password?\" on the sign-in page.",
   });
-  const sent = await sendMail({ to: v.email, subject: "Your MDV Accounts invitation", ...mail });
+  const sent = await sendMail({ to: v.email, subject: "Your MDV Accounts invitation", ...mail, noCc: true }); // a sign-in link: never copied to a shared mailbox
   revalidatePath("/settings/users");
   return { ok: true, data: { emailed: sent.ok } };
 }

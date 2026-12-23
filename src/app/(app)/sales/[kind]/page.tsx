@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shell/page-title";
 import { RecordTable } from "@/components/patterns/record-table";
+import { DocumentEditorSheet } from "@/components/sales/document-editor-sheet";
 import { Tiles } from "@/components/patterns/tiles";
 import { requirePermission } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
@@ -33,12 +33,19 @@ export default async function DocumentsPage({ params }: PageProps<"/sales/[kind]
 
   const tiles =
     kind.type === "invoice"
-      ? [
-          { label: "Invoiced", value: money(live.reduce((s, r) => s + tzs(r.total, r), 0)), sub: `${live.length} invoices` },
-          { label: "Still owed", value: money(live.reduce((s, r) => s + tzs(r.balance, r), 0)), tone: "warning" as const },
-          { label: "Overdue", value: money(rows.filter((r) => r.shown === "overdue").reduce((s, r) => s + tzs(r.balance, r), 0)), sub: `${rows.filter((r) => r.shown === "overdue").length} invoices`, tone: "danger" as const },
-          { label: "Drafts", value: String(rows.filter((r) => r.status === "draft").length), sub: "Not sent yet" },
-        ]
+      ? (() => {
+          const invoiced = live.reduce((s, r) => s + tzs(r.total, r), 0);
+          const outstanding = live.reduce((s, r) => s + tzs(r.balance, r), 0);
+          const partly = live.filter((r) => r.status === "partly_paid");
+          const overdue = rows.filter((r) => r.shown === "overdue");
+          const drafts = rows.filter((r) => r.status === "draft").length;
+          return [
+            { label: "Total invoiced", value: money(invoiced), sub: `${live.length} invoices sent${drafts ? ` · ${drafts} in draft` : ""}` },
+            { label: "Total paid", value: money(invoiced - outstanding), tone: "success" as const, sub: `${live.filter((r) => r.status === "paid").length} fully paid` },
+            { label: "Paid partially", value: money(partly.reduce((s, r) => s + tzs(Number(r.total) - Number(r.balance), r), 0)), sub: `${partly.length} partially paid invoices`, tone: "info" as const },
+            { label: "Outstanding balance", value: money(outstanding), tone: outstanding > 0 ? ("warning" as const) : undefined, sub: overdue.length ? `${money(overdue.reduce((s, r) => s + tzs(r.balance, r), 0))} overdue on ${overdue.length}` : "Nothing overdue" },
+          ];
+        })()
       : kind.type === "quotation"
         ? [
             { label: "Quoted", value: money(live.reduce((s, r) => s + tzs(r.total, r), 0)), sub: `${live.length} quotations` },
@@ -59,11 +66,15 @@ export default async function DocumentsPage({ params }: PageProps<"/sales/[kind]
         description={`${kind.label}s are numbered ${kind.prefix}-YYYY-0001 when first sent; once sent they cannot be changed.`}
         actions={
           session.can(kind.resource, "create") && kind.type !== "credit_note" ? (
-            <Button asChild className="h-10">
-              <Link href={`/sales/${slug}/new`}>
-                <Plus /> New {kind.label.toLowerCase()}
-              </Link>
-            </Button>
+            <DocumentEditorSheet
+              type={kind.type}
+              openParam="new"
+              trigger={
+                <Button className="h-10">
+                  <Plus /> New {kind.label.toLowerCase()}
+                </Button>
+              }
+            />
           ) : null
         }
       />
@@ -73,6 +84,7 @@ export default async function DocumentsPage({ params }: PageProps<"/sales/[kind]
         hrefBase={`/sales/${slug}`}
         searchKeys={["number_shown", "customer.name", "subject"]}
         statusKey="shown"
+        statusType={kind.type}
         exportName={kind.plural.toLowerCase().replace(/ /g, "-")}
         emptyTitle={`No ${kind.plural.toLowerCase()} yet`}
         columns={[

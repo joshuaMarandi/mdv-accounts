@@ -20,7 +20,7 @@ export default async function PaymentsPage() {
     .order("status", { ascending: true })
     .order("payment_date", { ascending: false })
     .limit(3000);
-  const rows = ((data ?? []) as unknown as Row[]).map((r) => ({ ...r, method_label: METHODS[r.method] ?? r.method, receipt: r.receipt_number ?? (r.status === "pending" ? "Pending" : "—") }));
+  const rows = ((data ?? []) as unknown as Row[]).map((r) => ({ ...r, method_label: METHODS[r.method] ?? r.method, receipt: r.receipt_number ?? (r.status === "pending" ? "Pending" : "-") }));
   const confirmed = rows.filter((r) => r.status === "confirmed");
   const pending = rows.filter((r) => r.status === "pending");
   return (

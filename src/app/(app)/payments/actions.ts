@@ -7,6 +7,8 @@ import { rpc } from "@/lib/rpc";
 import { receiptMessage, statementMessage } from "@/lib/messaging/templates";
 import { dispatchOutbox } from "@/lib/messaging/dispatch";
 import type { ActionResult } from "@/lib/actions";
+import { getSession } from "@/lib/auth/session";
+import { checkProof, storeAttachment } from "@/lib/attachments";
 
 export type PaymentInput = { customer_id: string; project_id?: string | null; payment_date: string; amount: number; currency: string; fx_rate: number; method: string; reference?: string; account_id?: string | null; notes?: string };
 
@@ -16,6 +18,8 @@ const refresh = (id?: string) => {
   revalidatePath("/sales/invoices");
   revalidatePath("/dashboard");
   revalidatePath("/customers");
+  revalidatePath("/funds");
+  revalidatePath("/reports", "layout");
 };
 
 function sendSoon() {
@@ -44,9 +48,23 @@ async function queueReceipt(paymentId: string, emails: string[]): Promise<Action
 }
 
 /** Records a payment, allocates it (given amounts, or the oldest invoices), confirms it, emails the receipt. */
-export async function recordPayment(p: PaymentInput, allocations: { invoice_id: string; amount: number }[] | null, confirm: boolean, receiptTo: string[]): Promise<ActionResult<{ id: string }>> {
+/**
+ * Records money received with its proof of payment (required). The database then updates everything
+ * that depends on it on its own: invoice paid amount, balance and status (Partially paid, Fully paid),
+ * the project's income and funds, the customer's balance and the reports.
+ */
+export async function recordPayment(p: PaymentInput, allocations: { invoice_id: string; amount: number }[] | null, confirm: boolean, receiptTo: string[], proof: FormData): Promise<ActionResult<{ id: string; warning?: string }>> {
+  const session = await getSession();
+  if (!session?.company || !session.can("payments.received", "create")) return { ok: false, error: "You do not have permission to do that." };
+  const file = checkProof(proof.get("proof"));
+  if (!file.ok) return file;
   const res = await rpc<string>("record_payment", { p, p_allocations: allocations && allocations.length ? allocations : null, p_confirm: confirm });
   if (!res.ok) return res;
+  const stored = await storeAttachment({ companyId: session.company.id, table: "payments", rowId: res.data, label: "Proof of payment", file: file.file, userId: session.userId });
+  if (!stored.ok) {
+    refresh(res.data);
+    return { ok: true, data: { id: res.data, warning: `The payment is recorded, but the proof could not be stored (${stored.error}). Add it on the payment.` } };
+  }
   if (confirm && receiptTo.length) {
     const q = await queueReceipt(res.data, receiptTo);
     if (!q.ok) return { ok: false, error: `The payment is recorded, but the receipt was not sent: ${q.error}` };
@@ -109,4 +127,19 @@ export async function sendStatement(customerId: string, from: string, to: string
   }
   if (n) sendSoon();
   return { ok: true, data: n };
+}
+
+/** Adds proof of payment to a payment already recorded (for example one that came from an app). */
+export async function addPaymentProof(id: string, proof: FormData): Promise<ActionResult> {
+  const session = await getSession();
+  if (!session?.company || !session.can("payments.received", "create")) return { ok: false, error: "You do not have permission to do that." };
+  const file = checkProof(proof.get("proof"));
+  if (!file.ok) return file;
+  const supabase = await createClient();
+  const { data: pay } = await supabase.from("payments").select("id").eq("id", id).maybeSingle();
+  if (!pay) return { ok: false, error: "Payment not found." };
+  const stored = await storeAttachment({ companyId: session.company.id, table: "payments", rowId: id, label: "Proof of payment", file: file.file, userId: session.userId });
+  if (!stored.ok) return { ok: false, error: `The proof could not be stored: ${stored.error}` };
+  refresh(id);
+  return { ok: true, data: null };
 }

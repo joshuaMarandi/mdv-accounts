@@ -17,13 +17,15 @@ function value(row: Record<string, unknown>, key: string): unknown {
  * The FMS data table (search, sort, pages, Excel, PDF and CSV export, the top-bar date filter) with
  * columns given as data. Rows open `${hrefBase}/${id}` unless `hrefKey` names another column.
  */
-export function RecordTable({ rows, columns, hrefBase, hrefKey, searchKeys, statusKey, exportName, emptyTitle, emptyDescription, dateFilter = true, canExport = true }: {
+export function RecordTable({ rows, columns, hrefBase, hrefKey, searchKeys, statusKey, statusType, exportName, emptyTitle, emptyDescription, dateFilter = true, canExport = true }: {
   rows: Record<string, unknown>[];
   columns: ColSpec[];
   hrefBase?: string;
   hrefKey?: string;
   searchKeys?: string[];
   statusKey?: string;
+  /** Document type whose own status words apply (invoices: Pending, Partially paid, Fully paid). */
+  statusType?: string;
   exportName?: string;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -41,7 +43,7 @@ export function RecordTable({ rows, columns, hrefBase, hrefKey, searchKeys, stat
     meta: c.kind === "date" ? { dateOf: (row: Record<string, unknown>) => value(row, c.key) } : undefined,
     cell: ({ row }) => {
       const v = value(row.original, c.key);
-      if (v === null || v === undefined || v === "") return <span className="text-muted-foreground">—</span>;
+      if (v === null || v === undefined || v === "") return <span className="text-muted-foreground">-</span>;
       switch (c.kind) {
         case "date":
           return <span className="whitespace-nowrap">{formatDate(String(v))}</span>;
@@ -50,7 +52,7 @@ export function RecordTable({ rows, columns, hrefBase, hrefKey, searchKeys, stat
         case "number":
           return <span className="block text-right tabular-nums">{Number(v).toLocaleString("en-TZ")}</span>;
         case "status": {
-          const m = statusMeta(String(v));
+          const m = statusMeta(String(v), statusType);
           return <StatusChip status={String(v)} tone={m.tone} label={m.label} />;
         }
         case "strong":
@@ -66,7 +68,7 @@ export function RecordTable({ rows, columns, hrefBase, hrefKey, searchKeys, stat
       data={rows}
       searchKeys={searchKeys as never}
       statusColumn={statusKey}
-      statusLabel={statusKey ? (s) => statusMeta(s).label : undefined}
+      statusLabel={statusKey ? (s) => statusMeta(s, statusType).label : undefined}
       rowHref={hrefBase || hrefKey ? (r) => (hrefKey ? (value(r, hrefKey) as string | undefined) : `${hrefBase}/${r.id}`) : undefined}
       canExport={canExport}
       exportName={exportName}

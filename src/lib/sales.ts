@@ -36,6 +36,7 @@ const STATUS: Record<string, { label: string; tone: ChipTone }> = {
   pending_approval: { label: "Waiting for approval", tone: "warning" },
   submitted: { label: "Waiting for finance manager", tone: "warning" },
   approved_fm: { label: "Waiting for director", tone: "warning" },
+  awaiting_ceo: { label: "Waiting for CEO", tone: "warning" },
   trial: { label: "Trial", tone: "info" },
   active: { label: "Active", tone: "success" },
   past_due: { label: "Past due", tone: "warning" },
@@ -44,7 +45,14 @@ const STATUS: Record<string, { label: string; tone: ChipTone }> = {
   failed: { label: "Failed", tone: "danger" },
   revoked: { label: "Revoked", tone: "neutral" },
 };
-export const statusMeta = (s: string) => STATUS[s] ?? { label: s.replace(/_/g, " "), tone: "neutral" as ChipTone };
+/** Invoices use their own words: sent is Pending, then Partially paid and Fully paid. */
+const INVOICE_STATUS: Record<string, { label: string; tone: ChipTone }> = {
+  sent: { label: "Pending", tone: "neutral" },
+  partly_paid: { label: "Partially paid", tone: "warning" },
+  paid: { label: "Fully paid", tone: "success" },
+};
+export const statusMeta = (s: string, type?: string) =>
+  (type === "invoice" ? INVOICE_STATUS[s] : undefined) ?? STATUS[s] ?? { label: s.replace(/_/g, " "), tone: "neutral" as ChipTone };
 
 /** The status shown: a sent quotation past its date is Expired; an unpaid invoice past due is Overdue. */
 export function displayStatus(d: { type: string; status: string; valid_until?: string | null; due_date?: string | null; balance?: number | string | null }, today: string): string {
@@ -76,4 +84,6 @@ export const METHODS: Record<string, string> = {
   other: "Other",
 };
 
-export const UNITS = ["item", "month", "year", "seat", "vehicle", "inspection", "day", "hour", "trip", "litre", "km", "service"];
+export const UNITS = ["item", "Drivers", "Pcs", "month", "year", "seat", "vehicle", "inspection", "day", "hour", "trip", "litre", "km", "service"];
+/** The Unit list's last choice: the user types the unit's name. */
+export const OTHER_UNIT = "__other__";

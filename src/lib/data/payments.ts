@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { receiptPdf, statementPdf, type DocData } from "@/lib/pdf/documents";
 import { todayISO } from "@/lib/utils";
 
-const COMPANY = "name, legal_name, tin, vrn, address, city, country, phone, email, website";
+const COMPANY = "id, logo_url, name, legal_name, tin, vrn, address, city, country, phone, email, website";
 const CUSTOMER = "name, tin, vrn, address, city, email, phone";
 
 /** A payment's receipt as a PDF (null when not found). */

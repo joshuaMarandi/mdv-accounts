@@ -29,6 +29,8 @@ export type Company = {
   logo_url: string | null;
   base_currency: string;
   vat_rate: number;
+  /** VAT on new documents: when off the VAT line reads 0. */
+  vat_enabled: boolean;
 };
 
 export type ProjectLite = { id: string; code: string; name: string };

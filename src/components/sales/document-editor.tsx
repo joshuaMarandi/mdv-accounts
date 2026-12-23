@@ -9,28 +9,24 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { SearchSelect } from "@/components/patterns/search-select";
 import { saveDocument, type DocInput, type LineInput } from "@/app/(app)/sales/actions";
-import { KINDS, money, slugFor, UNITS } from "@/lib/sales";
+import { KINDS, money, OTHER_UNIT, slugFor, UNITS } from "@/lib/sales";
+import { computeTotals, totalLines } from "@/lib/totals";
 
 export type EditorCustomer = { id: string; name: string; currency: string; terms_days: number; tin: string | null };
 export type EditorProduct = { id: string; code: string | null; name: string; description: string | null; unit: string; unit_price: number; currency: string; vat_rate: number };
-type Line = LineInput & { key: string };
+type Line = LineInput & { key: string; customUnit?: boolean };
 
 const n = (v: unknown) => (v === "" || v === null || v === undefined || Number.isNaN(Number(v)) ? 0 : Number(v));
 const r2 = (v: number) => Math.round(v * 100) / 100;
 let seq = 0;
 const newKey = () => `l${++seq}`;
 
-/** The same sums as the database (document_lines generated columns), for the live totals. */
-function lineSums(l: LineInput, includeVat: boolean) {
-  const gross = n(l.quantity) * n(l.unit_price) * (1 - n(l.discount_pct) / 100);
-  const rate = n(l.vat_rate) / 100;
-  if (includeVat) return { net: r2(gross / (1 + rate)), vat: r2(gross - gross / (1 + rate)), total: r2(gross) };
-  return { net: r2(gross), vat: r2(gross * rate), total: r2(gross * (1 + rate)) };
-}
+/** A line's amount: quantity x price (the discount and VAT are on the whole document). */
+const lineAmount = (l: LineInput) => r2(n(l.quantity) * n(l.unit_price));
+const blankLine = (): Line => ({ key: newKey(), description: "", quantity: 1, unit: "item", unit_price: "", discount_pct: 0, vat_rate: 0 });
 
 export function DocumentEditor({
   id,
@@ -40,7 +36,9 @@ export function DocumentEditor({
   customers,
   products,
   projects,
-  defaultVat,
+  vatRate,
+  onSaved,
+  onCancel,
 }: {
   id: string | null;
   type: string;
@@ -49,45 +47,55 @@ export function DocumentEditor({
   customers: EditorCustomer[];
   products: EditorProduct[];
   projects: { id: string; code: string; name: string }[];
-  defaultVat: number;
+  /** The VAT rate this document gets: the company rate when VAT is on, 0 when off (or its source's rate). */
+  vatRate: number;
+  /** In a sheet: called with the saved document's id instead of opening its page. */
+  onSaved?: (id: string) => void;
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const kind = KINDS[slugFor(type)];
   const isDN = type === "delivery_note";
   const [doc, setDoc] = React.useState<DocInput>(initial);
-  const [lines, setLines] = React.useState<Line[]>(() => (initialLines.length ? initialLines : [{ description: "", quantity: 1, unit: "item", unit_price: "", discount_pct: 0, vat_rate: defaultVat }]).map((l) => ({ ...l, key: newKey() })));
+  const [lines, setLines] = React.useState<Line[]>(() =>
+    initialLines.length ? initialLines.map((l) => ({ ...l, key: newKey(), customUnit: !UNITS.includes(l.unit) })) : [blankLine()],
+  );
   const [busy, setBusy] = React.useState(false);
   const set = <K extends keyof DocInput>(k: K, v: DocInput[K]) => setDoc((d) => ({ ...d, [k]: v }));
-  const setLine = (key: string, patch: Partial<LineInput>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const setLine = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const customer = customers.find((c) => c.id === doc.customer_id);
 
-  const totals = lines.reduce(
-    (t, l) => {
-      const s = lineSums(l, !!doc.prices_include_vat);
-      const gross = n(l.quantity) * n(l.unit_price);
-      const base = doc.prices_include_vat ? gross / (1 + n(l.vat_rate) / 100) : gross;
-      return { sub: t.sub + r2(base), net: t.net + s.net, vat: t.vat + s.vat, total: t.total + s.total };
-    },
-    { sub: 0, net: 0, vat: 0, total: 0 },
-  );
+  const totals = computeTotals(lines.map(lineAmount), n(doc.discount_pct), vatRate);
   const cur = doc.currency ?? "TZS";
 
   function pickProduct(key: string, productId: string) {
     const p = products.find((x) => x.id === productId);
     if (!p) return setLine(key, { product_id: null });
-    setLine(key, { product_id: p.id, description: p.description || p.name, unit: p.unit, unit_price: p.unit_price, vat_rate: p.vat_rate });
+    setLine(key, { product_id: p.id, description: p.description || p.name, unit: p.unit, unit_price: p.unit_price, customUnit: !UNITS.includes(p.unit) });
   }
 
   async function onSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!doc.customer_id) return toast.error("Choose the customer");
-    const clean = lines.filter((l) => String(l.description).trim()).map(({ key: _key, ...l }) => l);
-    if (!clean.length) return toast.error("Add at least one line");
+    if (!doc.customer_id) return toast.error("Choose the customer.");
+    const kept = lines.filter((l) => String(l.description).trim());
+    if (!kept.length) return toast.error("Add at least one line.");
+    if (kept.some((l) => !String(l.unit).trim())) return toast.error("Enter the unit name for each line set to Other.");
+    const clean: LineInput[] = kept.map((l) => ({
+      product_id: l.product_id ?? null,
+      source_line_id: l.source_line_id ?? null,
+      description: l.description,
+      quantity: l.quantity,
+      unit: String(l.unit).trim(),
+      unit_price: l.unit_price,
+      discount_pct: 0,
+      vat_rate: 0,
+    }));
     setBusy(true);
-    const res = await saveDocument(id, doc, clean);
+    const res = await saveDocument(id, { ...doc, prices_include_vat: false, notes: null }, clean);
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
-    toast.success(id ? "Draft saved" : `${kind.label} saved as a draft`);
+    toast.success(id ? "Draft saved." : `${kind.label} saved as a draft.`);
+    if (onSaved) return onSaved(res.data.id);
     router.push(`/sales/${slugFor(type)}/${res.data.id}`);
     router.refresh();
   }
@@ -190,13 +198,11 @@ export function DocumentEditor({
             ) : (
               <div />
             )}
-            <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">
-              <span>
-                <span className="font-medium">Prices include VAT</span>
-                <span className="block text-xs text-muted-foreground">The VAT is worked out from inside the price.</span>
-              </span>
-              <Switch checked={!!doc.prices_include_vat} onCheckedChange={(c) => set("prices_include_vat", c)} />
-            </label>
+            <Field>
+              <FieldLabel htmlFor="discount_pct">Discount (%)</FieldLabel>
+              <Input id="discount_pct" type="number" min={0} max={100} step="0.01" value={String(doc.discount_pct ?? 0)} onChange={(e) => set("discount_pct", e.target.value)} className="h-10" />
+              <FieldDescription>On the whole {type === "quotation" ? "proforma invoice" : kind.label.toLowerCase()}, before VAT.</FieldDescription>
+            </Field>
           </>
         ) : null}
         <Field className="md:col-span-3">
@@ -208,15 +214,14 @@ export function DocumentEditor({
       <section className="space-y-3 rounded-xl border bg-card p-5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-semibold">Lines</h2>
-          <Button type="button" variant="outline" size="sm" onClick={() => setLines((ls) => [{ key: newKey(), description: "", quantity: 1, unit: "item", unit_price: "", discount_pct: 0, vat_rate: defaultVat }, ...ls])}>
+          <Button type="button" variant="outline" size="sm" onClick={() => setLines((ls) => [...ls, blankLine()])}>
             <Plus /> Add line
           </Button>
         </div>
         <div className="space-y-3">
           {lines.map((l) => {
-            const s = lineSums(l, !!doc.prices_include_vat);
             return (
-              <div key={l.key} className="grid gap-2 rounded-lg border p-3 lg:grid-cols-[1.4fr_2fr_0.7fr_0.8fr_1fr_0.6fr_0.6fr_1fr_auto] lg:items-end">
+              <div key={l.key} className="grid gap-2 rounded-lg border p-3 lg:grid-cols-[1.4fr_2fr_0.7fr_1fr_1fr_1fr_auto] lg:items-end">
                 <Field>
                   <FieldLabel className="text-xs">Product</FieldLabel>
                   <SearchSelect value={l.product_id ?? ""} options={products.map((p) => ({ value: p.id, label: p.name, keywords: [p.code ?? ""], hint: money(p.unit_price, p.currency) }))} placeholder="Free text" onChange={(v) => pickProduct(l.key, v ?? "")} />
@@ -231,40 +236,36 @@ export function DocumentEditor({
                 </Field>
                 <Field>
                   <FieldLabel className="text-xs">Unit</FieldLabel>
-                  <Select value={l.unit} onValueChange={(v) => setLine(l.key, { unit: v })}>
+                  <Select value={l.customUnit ? OTHER_UNIT : l.unit} onValueChange={(v) => setLine(l.key, v === OTHER_UNIT ? { customUnit: true, unit: "" } : { customUnit: false, unit: v })}>
                     <SelectTrigger className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {[...new Set([l.unit, ...UNITS])].map((u) => (
+                      {UNITS.map((u) => (
                         <SelectItem key={u} value={u}>
                           {u}
                         </SelectItem>
                       ))}
+                      <SelectItem value={OTHER_UNIT}>Other</SelectItem>
                     </SelectContent>
                   </Select>
+                  {l.customUnit ? (
+                    <Input aria-label="Unit name" aria-required placeholder="Unit name" maxLength={30} value={l.unit} onChange={(e) => setLine(l.key, { unit: e.target.value })} required className="mt-1" />
+                  ) : null}
                 </Field>
                 {!isDN ? (
                   <>
                     <Field>
-                      <FieldLabel className="text-xs">Unit price</FieldLabel>
+                      <FieldLabel className="text-xs">Price</FieldLabel>
                       <Input type="number" min={0} step="0.01" value={String(l.unit_price)} onChange={(e) => setLine(l.key, { unit_price: e.target.value })} />
-                    </Field>
-                    <Field>
-                      <FieldLabel className="text-xs">Disc. %</FieldLabel>
-                      <Input type="number" min={0} max={100} step="0.01" value={String(l.discount_pct)} onChange={(e) => setLine(l.key, { discount_pct: e.target.value })} />
-                    </Field>
-                    <Field>
-                      <FieldLabel className="text-xs">VAT %</FieldLabel>
-                      <Input type="number" min={0} max={100} step="0.01" value={String(l.vat_rate)} onChange={(e) => setLine(l.key, { vat_rate: e.target.value })} />
                     </Field>
                     <div className="text-right">
                       <p className="text-xs text-muted-foreground">Amount</p>
-                      <p className="h-9 pt-2 font-medium tabular-nums">{money(doc.prices_include_vat ? s.total : s.net, cur)}</p>
+                      <p className="h-9 pt-2 font-medium tabular-nums">{money(lineAmount(l), cur)}</p>
                     </div>
                   </>
                 ) : (
-                  <div className="lg:col-span-4" />
+                  <div className="lg:col-span-2" />
                 )}
                 <Button type="button" variant="ghost" size="icon" aria-label="Remove line" onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : ls))}>
                   <Trash2 className="size-4" />
@@ -274,30 +275,24 @@ export function DocumentEditor({
           })}
         </div>
         {!isDN ? (
-          <dl className="ml-auto grid w-full max-w-sm grid-cols-2 gap-y-1 rounded-lg bg-muted/60 p-4 text-sm">
-            <dt className="text-muted-foreground">Subtotal</dt>
-            <dd className="text-right tabular-nums">{money(totals.sub, cur)}</dd>
-            {totals.sub - totals.net > 0.004 ? (
-              <>
-                <dt className="text-muted-foreground">Discount</dt>
-                <dd className="text-right tabular-nums">- {money(totals.sub - totals.net, cur)}</dd>
-              </>
-            ) : null}
-            <dt className="text-muted-foreground">VAT</dt>
-            <dd className="text-right tabular-nums">{money(totals.vat, cur)}</dd>
-            <dt className="font-semibold text-primary">Total</dt>
-            <dd className="text-right font-semibold text-primary tabular-nums">{money(totals.total, cur)}</dd>
+          <dl className="ml-auto grid w-full max-w-sm grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded-lg bg-muted/60 p-4 text-sm">
+            {totalLines(totals).map((t) => (
+              <div key={t.label} className="contents">
+                <dt className={t.strong ? "font-semibold text-primary" : "text-muted-foreground"}>{t.label}</dt>
+                <dd className={t.strong ? "text-right font-semibold text-primary tabular-nums" : "text-right tabular-nums"}>
+                  {t.minus && t.value ? "- " : ""}
+                  {money(t.value, cur)}
+                </dd>
+              </div>
+            ))}
+            {vatRate === 0 ? <p className="col-span-2 mt-1 text-xs text-muted-foreground">VAT is off in the company settings.</p> : null}
           </dl>
         ) : null}
       </section>
 
       <section className="grid gap-4 rounded-xl border bg-card p-5 md:grid-cols-2">
-        <Field>
-          <FieldLabel htmlFor="notes">Notes (printed)</FieldLabel>
-          <Textarea id="notes" rows={3} value={doc.notes ?? ""} onChange={(e) => set("notes", e.target.value)} />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="terms">Terms (printed)</FieldLabel>
+        <Field className="md:col-span-2">
+          <FieldLabel htmlFor="terms">Terms and conditions (printed)</FieldLabel>
           <Textarea id="terms" rows={3} value={doc.terms ?? ""} onChange={(e) => set("terms", e.target.value)} />
         </Field>
         <Field className="md:col-span-2">
@@ -307,11 +302,11 @@ export function DocumentEditor({
       </section>
 
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={() => router.back()}>
+        <Button type="button" variant="outline" className="h-10" onClick={() => (onCancel ? onCancel() : router.back())}>
           Cancel
         </Button>
-        <Button type="submit" disabled={busy}>
-          Save draft
+        <Button type="submit" className="h-10" disabled={busy}>
+          {busy ? "Saving..." : "Save draft"}
         </Button>
       </div>
     </form>

@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Ban, Check, Copy, Download, FileMinus, FilePlus2, Link2Off, MoreHorizontal, Pencil, Send, Trash2, Truck, Wallet, X } from "lucide-react";
+import { Ban, Check, Copy, Download, FileMinus, FilePlus2, Link2Off, MoreHorizontal, Pencil, RotateCcw, Send, Trash2, Truck, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,14 +12,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { convertDocument, deleteDraft, markDocument, revokeLink, sendDocument, voidDocument, writeOff } from "@/app/(app)/sales/actions";
+import { convertDocument, deleteDraft, markDocument, reviseQuotation, revokeLink, sendDocument, voidDocument, writeOff } from "@/app/(app)/sales/actions";
+import { ConfirmDialog } from "@/components/patterns/confirm-dialog";
+import { DocumentEditorSheet } from "@/components/sales/document-editor-sheet";
 import { KINDS, money, slugFor } from "@/lib/sales";
 
-export type ActionDoc = { id: string; type: string; status: string; number: string | null; balance: number; currency: string; publicUrl: string | null; shown: string };
+export type ActionDoc = { id: string; type: string; status: string; number: string | null; balance: number; currency: string; publicUrl: string | null; shown: string; revision?: number; hasInvoice?: boolean };
 export type ActionCan = { edit: boolean; del: boolean; approve: boolean; invoice: boolean; deliveryNote: boolean; creditNote: boolean; payment: boolean; writeOff: boolean };
 export type Recipient = { label: string; value: string };
 
-type Mode = null | "send" | "remind" | "deliver" | "void" | "writeoff";
+type Mode = null | "send" | "remind" | "deliver" | "void" | "writeoff" | "decline" | "delete" | "cancel" | "revise";
 
 export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; can: ActionCan; emails: Recipient[]; phones: Recipient[] }) {
   const router = useRouter();
@@ -51,10 +53,20 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {draft && can.edit ? (
-        <Button asChild variant="outline" className="h-10">
-          <Link href={`/sales/${slug}/${doc.id}/edit`}>
-            <Pencil /> Change
-          </Link>
+        <DocumentEditorSheet
+          type={doc.type}
+          id={doc.id}
+          openParam="edit"
+          trigger={
+            <Button variant="outline" className="h-10">
+              <Pencil /> Change
+            </Button>
+          }
+        />
+      ) : null}
+      {doc.type === "quotation" && doc.status === "declined" && can.edit ? (
+        <Button className="h-10" disabled={busy} onClick={() => setMode("revise")}>
+          <RotateCcw /> Revise and send again
         </Button>
       ) : null}
       {(draft && (doc.type !== "credit_note" ? can.edit : can.approve)) || (!draft && ["sent", "partly_paid", "accepted", "issued", "approved"].includes(doc.status) && doc.type !== "delivery_note") ? (
@@ -71,15 +83,15 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
       ) : null}
       {doc.type === "quotation" && doc.status === "sent" && can.edit ? (
         <>
-          <Button variant="outline" className="h-10" disabled={busy} onClick={() => run(markDocument(doc.id, doc.type, "accepted"), "Marked accepted")}>
+          <Button variant="outline" className="h-10" disabled={busy} onClick={() => run(markDocument(doc.id, doc.type, "accepted"), "Marked accepted. A draft invoice was made.")}>
             <Check /> Accepted
           </Button>
-          <Button variant="outline" className="h-10" disabled={busy} onClick={() => run(markDocument(doc.id, doc.type, "declined"), "Marked declined")}>
+          <Button variant="outline" className="h-10" disabled={busy} onClick={() => setMode("decline")}>
             <X /> Declined
           </Button>
         </>
       ) : null}
-      {doc.type === "quotation" && ["sent", "accepted"].includes(doc.status) && can.invoice ? (
+      {doc.type === "quotation" && ["sent", "accepted"].includes(doc.status) && !doc.hasInvoice && can.invoice ? (
         <Button variant="outline" className="h-10" disabled={busy} onClick={() => convert("invoice", "Invoice")}>
           <FilePlus2 /> Make invoice
         </Button>
@@ -105,7 +117,7 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
             <DropdownMenuItem
               onSelect={() => {
                 void navigator.clipboard.writeText(doc.publicUrl!);
-                toast.success("Link copied");
+                toast.success("Link copied.");
               }}
             >
               <Copy className="size-4" /> Copy the customer link
@@ -137,12 +149,12 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
             </DropdownMenuItem>
           ) : null}
           {doc.type === "quotation" && ["draft", "sent"].includes(doc.status) && can.edit ? (
-            <DropdownMenuItem disabled={busy} onSelect={() => run(markDocument(doc.id, doc.type, "cancelled"), "Cancelled")}>
+            <DropdownMenuItem disabled={busy} onSelect={() => setMode("cancel")}>
               <Ban className="size-4" /> Cancel quotation
             </DropdownMenuItem>
           ) : null}
           {doc.type === "delivery_note" && ["draft", "issued"].includes(doc.status) && can.edit ? (
-            <DropdownMenuItem disabled={busy} onSelect={() => run(markDocument(doc.id, doc.type, "cancelled"), "Cancelled")}>
+            <DropdownMenuItem disabled={busy} onSelect={() => setMode("cancel")}>
               <Ban className="size-4" /> Cancel delivery note
             </DropdownMenuItem>
           ) : null}
@@ -162,13 +174,7 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
           {draft && can.del ? (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={async () => {
-                  if (!window.confirm("Delete this draft?")) return;
-                  await run(deleteDraft(doc.id, doc.type), "Draft deleted", () => router.push(`/sales/${slug}`));
-                }}
-              >
+              <DropdownMenuItem variant="destructive" onSelect={() => setMode("delete")}>
                 <Trash2 className="size-4" /> Delete draft
               </DropdownMenuItem>
             </>
@@ -177,11 +183,44 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
       </DropdownMenu>
 
       <SendDialog open={mode === "send" || mode === "remind"} reminder={mode === "remind"} onClose={() => setMode(null)} doc={doc} title={mode === "remind" ? "Send a reminder" : `${sendLabel} ${kind.label.toLowerCase()}`} emails={emails} phones={phones} busy={busy} onSend={(o) => run(sendDocument(doc.id, { ...o, reminder: mode === "remind" }), mode === "remind" ? "Reminder on its way" : draft ? `${kind.label} ${doc.type === "credit_note" ? "approved" : doc.type === "delivery_note" ? "issued" : "sent"}` : "Sent again", (d) => {
-        if (d.queued) toast.message(`${d.queued} message${d.queued > 1 ? "s" : ""} going out`);
+        if (d.queued) toast.info(`${d.queued} message${d.queued > 1 ? "s" : ""} going out.`);
         router.refresh();
       })} />
       <ReasonDialog open={mode === "deliver"} title="Delivered" description="Who received the goods (name and position)." label="Received by" onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(markDocument(doc.id, doc.type, "delivered", { received_by: text }), "Marked delivered")} />
       <ReasonDialog open={mode === "void"} title={`Void ${doc.number ?? ""}`} description="The document keeps its number and shows VOID. This cannot be undone." label="Reason" danger onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(voidDocument(doc.id, doc.type, text), "Voided")} />
+      <ReasonDialog open={mode === "decline"} title="Declined" description="Why the customer declined. It shows on the quotation and in its history." label="Reason" danger onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(markDocument(doc.id, doc.type, "declined", { reason: text }), "Marked declined.")} />
+      <ConfirmDialog
+        open={mode === "revise"}
+        onOpenChange={(o) => !o && setMode(null)}
+        title={`Revise ${doc.number ?? "the quotation"}?`}
+        description={`It goes back to a draft as Rev ${(doc.revision ?? 1) + 1}, with the same number. The earlier revision and the customer's reason stay in the history. Change it, then send it again.`}
+        confirmLabel="Revise"
+        onConfirm={async () => {
+          await run(reviseQuotation(doc.id), `Rev ${(doc.revision ?? 1) + 1} is ready to change and send.`);
+        }}
+      />
+      <ConfirmDialog
+        open={mode === "cancel"}
+        onOpenChange={(o) => !o && setMode(null)}
+        title={`Cancel this ${kind.label.toLowerCase()}?`}
+        description="It stays in the records as cancelled."
+        confirmLabel={`Cancel ${kind.label.toLowerCase()}`}
+        destructive
+        onConfirm={async () => {
+          await run(markDocument(doc.id, doc.type, "cancelled"), "Cancelled.");
+        }}
+      />
+      <ConfirmDialog
+        open={mode === "delete"}
+        onOpenChange={(o) => !o && setMode(null)}
+        title="Delete this draft?"
+        description="It has no number yet, so nothing else changes."
+        confirmLabel="Delete draft"
+        destructive
+        onConfirm={async () => {
+          await run(deleteDraft(doc.id, doc.type), "Draft deleted.", () => router.push(`/sales/${slug}`));
+        }}
+      />
       <WriteOffDialog open={mode === "writeoff"} balance={doc.balance} currency={doc.currency} onClose={() => setMode(null)} busy={busy} onSubmit={(amount, reason) => run(writeOff(doc.id, amount, reason), "Written off with a credit note")} />
     </div>
   );

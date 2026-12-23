@@ -6,6 +6,7 @@ import { documentPdf } from "@/lib/pdf/documents";
 import { buildReceiptPdf, buildStatementPdf, type StatementRow } from "@/lib/data/payments";
 import { loadDocData } from "@/lib/data/documents";
 import { todayISO } from "@/lib/utils";
+import { quotationCreatedMessage, quotationRejectedMessage } from "@/lib/messaging/templates";
 
 type Row = { id: string; company_id: string; channel: "email" | "sms"; recipient: string; template: string; subject: string | null; body_text: string | null; document_id: string | null; payment_id: string | null; data: Record<string, unknown>; attempts: number };
 
@@ -32,6 +33,28 @@ async function attachmentFor(row: Row): Promise<MailAttachment | null> {
     return { filename: r.name, content: Buffer.from(r.pdf), contentType: "application/pdf" };
   }
   return null;
+}
+
+/** Messages the database queues without a body of its own (new quotation, quotation rejected): written now. */
+async function renderSystem(row: Row): Promise<{ subject: string; html: string; text: string } | null> {
+  if ((row.template !== "quotation_created" && row.template !== "quotation_rejected") || !row.document_id || row.data.html) return null;
+  const admin = createAdminClient();
+  const { data: d } = await admin
+    .from("documents")
+    .select("id, number, revision, total, currency, subject, created_by, customer:customers(name), company:companies(name, legal_name)")
+    .eq("id", row.document_id)
+    .maybeSingle();
+  const doc = d as unknown as { id: string; number: string | null; revision: number; total: number; currency: string; subject: string | null; created_by: string | null; customer: { name: string } | null; company: { name: string; legal_name: string | null } | null } | null;
+  if (!doc) return null;
+  const url = base() ? `${base()}/sales/quotations/${doc.id}` : null;
+  const company = doc.company?.legal_name || doc.company?.name || "MDV";
+  const customerName = doc.customer?.name ?? "a customer";
+  if (row.template === "quotation_created") {
+    const { data: who } = doc.created_by ? await admin.from("profiles").select("full_name").eq("id", doc.created_by).maybeSingle() : { data: null };
+    return quotationCreatedMessage({ company, customerName, createdBy: (who as { full_name: string } | null)?.full_name ?? null, total: Number(doc.total), currency: doc.currency, url, subject: doc.subject });
+  }
+  const label = `Quotation ${doc.number ?? ""}${doc.revision > 1 ? ` (Rev ${doc.revision})` : ""}`.trim();
+  return quotationRejectedMessage({ company, label, customerName, by: (row.data.name as string | undefined) ?? null, reason: String(row.data.reason ?? ""), owner: (row.data.owner as string | undefined) ?? null, url });
 }
 
 /** Sends what is waiting in the outbox (and retries failures, up to 5 times). Returns counts. */
@@ -63,7 +86,16 @@ export async function dispatchOutbox(limit = 25): Promise<{ sent: number; failed
     try {
       if (row.channel === "email") {
         const attachment = row.data.attach === false ? null : await attachmentFor(row);
-        const res = await sendMail({ to: row.recipient, subject: row.subject ?? "MDV Accounts", html: String(row.data.html ?? row.body_text ?? ""), text: row.body_text ?? "", attachments: attachment ? [attachment] : undefined });
+        const sys = await renderSystem(row);
+        const res = await sendMail({
+          to: row.recipient,
+          subject: sys?.subject ?? row.subject ?? "MDV Accounts",
+          html: sys?.html ?? String(row.data.html ?? row.body_text ?? ""),
+          text: sys?.text ?? row.body_text ?? "",
+          attachments: attachment ? [attachment] : undefined,
+          companyId: row.company_id,
+          noCc: row.data.no_cc === true,
+        });
         ok = res.ok;
         error = res.ok ? null : res.error;
       } else {

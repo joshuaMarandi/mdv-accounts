@@ -44,7 +44,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/funds/e
         tiles={[
           { label: `Spent (${range?.label ?? "all time"})`, value: money(approved.reduce((s, r) => s + Number(r.amount_tzs), 0)), sub: `${approved.length} expenses` },
           { label: "Input VAT", value: money(approved.reduce((s, r) => s + Number(r.vat_amount) * (Number(r.amount_tzs) / Number(r.amount)), 0)) },
-          { label: "Biggest category", value: top ? top[0] : "—", sub: top ? money(top[1]) : undefined },
+          { label: "Biggest category", value: top ? top[0] : "-", sub: top ? money(top[1]) : undefined },
           { label: "Waiting for approval", value: String((pending ?? []).length), tone: (pending ?? []).length ? "warning" : undefined },
         ]}
       />

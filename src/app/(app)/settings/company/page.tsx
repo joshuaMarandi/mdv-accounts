@@ -2,6 +2,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PageHeader } from "@/components/shell/page-title";
 import { requirePermission } from "@/lib/auth/session";
 import { CompanyForm } from "./company-form";
+import { LogoField } from "./logo-field";
 import { DocumentSettingsForm, type DocSettings } from "./document-settings";
 import { createClient } from "@/lib/supabase/server";
 
@@ -20,6 +21,15 @@ export default async function CompanyPage() {
   return (
     <>
       <PageHeader title="Company details" description="Printed on every quotation, invoice, delivery note and receipt." />
+      <Card>
+        <CardHeader>
+          <CardTitle>Logo</CardTitle>
+          <CardDescription>Printed at the top of every document and shown in every email.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <LogoField companyId={c.id} logoUrl={c.logo_url} canEdit={session.can("settings.company", "edit")} />
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>Letterhead</CardTitle>
@@ -42,6 +52,7 @@ export default async function CompanyPage() {
               website: c.website ?? "",
               base_currency: (c.base_currency as "TZS" | "USD") ?? "TZS",
               vat_rate: Number(c.vat_rate ?? 18),
+              vat_enabled: c.vat_enabled ?? true,
             }}
           />
         </CardContent>
@@ -49,7 +60,7 @@ export default async function CompanyPage() {
       <Card>
         <CardHeader>
           <CardTitle>Documents</CardTitle>
-          <CardDescription>Payment details and terms printed on documents, number prefixes, and the expense approval limit.</CardDescription>
+          <CardDescription>Payment details and terms and conditions printed on documents, number prefixes, and the expense approval limit.</CardDescription>
         </CardHeader>
         <CardContent>
           <DocumentSettingsForm initial={docSettings} canEdit={session.can("settings.company", "edit")} />

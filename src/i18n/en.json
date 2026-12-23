@@ -84,5 +84,21 @@
   "table.show_all_columns": "Show all columns",
   "hub.period.last_30_days": "Last 30 days",
   "filter.exact_date": "Exact date",
-  "filter.month": "Month"
+  "filter.month": "Month",
+  "common.confirm_title": "Are you sure?",
+  "common.confirm": "Confirm",
+  "common.cancel": "Cancel",
+  "common.delete": "Delete",
+  "common.saving": "Saving...",
+  "stamp.word_verification": "Verification",
+  "stamp.word_approval": "Approval",
+  "stamp.awaiting_verification_full": "New request awaiting your verification",
+  "stamp.awaiting_approval_full": "New request awaiting your approval",
+  "stamp.new_request": "New request",
+  "stamp.awaiting_your": "Awaiting your",
+  "table.filter": "Filter",
+  "table.all": "All",
+  "table.remove_filter": "Remove filter",
+  "table.clear": "Clear",
+  "table.range": "{from}–{to} of {count}"
 }

@@ -23,8 +23,12 @@ export function documentMessage(p: {
   url: string | null;
   note?: string;
   reminder?: boolean;
+  /** A quotation's Accept and Reject pages (no sign-in needed). */
+  respondUrl?: string | null;
+  revision?: number;
 }) {
   const label = KINDS[slugFor(p.type)].label;
+  const rev = p.revision && p.revision > 1 ? ` (Rev ${p.revision})` : "";
   const amount = money(p.type === "invoice" ? p.balance : p.total, p.currency);
   if (p.lang === "sw") {
     const name = SW_LABEL[p.type] ?? label;
@@ -32,11 +36,20 @@ export function documentMessage(p: {
       p.reminder ? `Tunakukumbusha ${name.toLowerCase()} ${p.number} yenye kiasi cha ${amount}.` : `Tafadhali pokea ${name.toLowerCase()} ${p.number} kutoka ${p.company}.`,
       p.type === "invoice" ? `Kiasi cha kulipa: ${amount}${p.dueDate ? `, kabla ya ${dmy(p.dueDate)}` : ""}.` : p.type === "quotation" ? `Jumla: ${amount}${p.validUntil ? `, inatumika hadi ${dmy(p.validUntil)}` : ""}.` : "",
       ...(p.note ? [p.note] : []),
-      "Hati ya PDF imeambatishwa. Unaweza pia kuiona mtandaoni kwa kitufe hapa chini.",
+      p.respondUrl ? "Hati ya PDF imeambatishwa. Tafadhali ikubali au uikatae kwa vitufe hapa chini; ukikataa, tuambie sababu." : "Hati ya PDF imeambatishwa. Unaweza pia kuiona mtandaoni kwa kitufe hapa chini.",
     ].filter(Boolean);
-    const mail = brandedEmail({ heading: `${name} ${p.number}`, greeting: `Habari ${p.customerName},`, paragraphs: lines, button: p.url ? { label: "Angalia hati", url: p.url } : undefined, note: `Imetumwa na ${p.company} kupitia MDV Accounts.` });
+    const mail = brandedEmail({
+      brand: p.company,
+      heading: `${name} ${p.number}${rev}`,
+      greeting: `Habari ${p.customerName},`,
+      paragraphs: lines,
+      buttons: p.respondUrl
+        ? [{ label: "Kubali", url: `${p.respondUrl}?answer=accept`, tone: "primary" }, { label: "Kataa", url: `${p.respondUrl}?answer=reject`, tone: "danger" }, ...(p.url ? [{ label: "Angalia hati", url: p.url, tone: "outline" as const }] : [])]
+        : p.url ? [{ label: "Angalia hati", url: p.url, tone: "primary" }] : [],
+      note: `Imetumwa na ${p.company} kupitia MDV Accounts.`,
+    });
     return {
-      subject: `${p.reminder ? "Kumbusho: " : ""}${name} ${p.number} kutoka ${p.company}`,
+      subject: `${p.reminder ? "Kumbusho: " : ""}${name} ${p.number}${rev} kutoka ${p.company}`,
       ...mail,
       sms: `${p.company}: ${name} ${p.number}, ${amount}${p.type === "invoice" && p.dueDate ? `, lipa kabla ya ${dmy(p.dueDate)}` : ""}.${p.url ? ` ${p.url}` : ""}`,
     };
@@ -45,11 +58,20 @@ export function documentMessage(p: {
     p.reminder ? `This is a reminder about ${label.toLowerCase()} ${p.number}, ${amount} still due.` : `Please find ${label.toLowerCase()} ${p.number} from ${p.company}.`,
     p.type === "invoice" ? `Amount due: ${amount}${p.dueDate ? `, by ${dmy(p.dueDate)}` : ""}.` : p.type === "quotation" ? `Total: ${amount}${p.validUntil ? `, valid until ${dmy(p.validUntil)}` : ""}.` : "",
     ...(p.note ? [p.note] : []),
-    "The PDF is attached. You can also view it online with the button below.",
+    p.respondUrl ? "The PDF is attached. Please accept or reject it with the buttons below; if you reject it, tell us why." : "The PDF is attached. You can also view it online with the button below.",
   ].filter(Boolean);
-  const mail = brandedEmail({ heading: `${label} ${p.number}`, greeting: `Hello ${p.customerName},`, paragraphs: lines, button: p.url ? { label: `View the ${label.toLowerCase()}`, url: p.url } : undefined, note: `Sent by ${p.company} through MDV Accounts.` });
+  const mail = brandedEmail({
+    brand: p.company,
+    heading: `${label} ${p.number}${rev}`,
+    greeting: `Hello ${p.customerName},`,
+    paragraphs: lines,
+    buttons: p.respondUrl
+      ? [{ label: "Accept", url: `${p.respondUrl}?answer=accept`, tone: "primary" }, { label: "Reject", url: `${p.respondUrl}?answer=reject`, tone: "danger" }, ...(p.url ? [{ label: "View online", url: p.url, tone: "outline" as const }] : [])]
+      : p.url ? [{ label: `View the ${label.toLowerCase()}`, url: p.url, tone: "primary" }] : [],
+    note: `Sent by ${p.company} through MDV Accounts.`,
+  });
   return {
-    subject: `${p.reminder ? "Reminder: " : ""}${label} ${p.number} from ${p.company}`,
+    subject: `${p.reminder ? "Reminder: " : ""}${label} ${p.number}${rev} from ${p.company}`,
     ...mail,
     sms: `${p.company}: ${label} ${p.number}, ${amount}${p.type === "invoice" && p.dueDate ? `, due ${dmy(p.dueDate)}` : ""}.${p.url ? ` ${p.url}` : ""}`,
   };
@@ -75,4 +97,34 @@ export function statementMessage(p: { lang: Lang; customerName: string; company:
   }
   const mail = brandedEmail({ heading: "Statement of account", greeting: `Hello ${p.customerName},`, paragraphs: [`Your statement from ${dmy(p.from)} to ${dmy(p.to)} is attached.`, `Balance due: ${amount}.`] });
   return { subject: `Statement of account from ${p.company}`, ...mail };
+}
+
+/** To the office mailbox when any quotation is made (sent or not), with a link to it in the app. */
+export function quotationCreatedMessage(p: { company: string; customerName: string; createdBy: string | null; total: number; currency: string; url: string | null; subject: string | null }) {
+  const mail = brandedEmail({
+    brand: p.company,
+    heading: "New quotation created",
+    greeting: "Hello,",
+    paragraphs: [
+      `${p.createdBy ?? "A colleague"} created a quotation for ${p.customerName}${p.total ? `, ${money(p.total, p.currency)}` : ""}.`,
+      ...(p.subject ? [`Subject: ${p.subject}.`] : []),
+      "It is a draft until it is sent.",
+    ],
+    buttons: p.url ? [{ label: "Open the quotation", url: p.url, tone: "primary" }] : [],
+    note: "Sent by MDV Accounts.",
+  });
+  return { subject: `New quotation for ${p.customerName}`, ...mail };
+}
+
+/** To the quotation's owner when the customer rejects it, with the reason. */
+export function quotationRejectedMessage(p: { company: string; label: string; customerName: string; by: string | null; reason: string; owner: string | null; url: string | null }) {
+  const mail = brandedEmail({
+    brand: p.company,
+    heading: `${p.label} was rejected`,
+    greeting: `Hello ${p.owner ?? ""}`.trim() + ",",
+    paragraphs: [`${p.by ? `${p.by} (${p.customerName})` : p.customerName} rejected ${p.label.toLowerCase()}.`, `Reason: ${p.reason}`, "You can revise it and send it again as the next revision, with the same number."],
+    buttons: p.url ? [{ label: "Open the quotation", url: p.url, tone: "primary" }] : [],
+    note: "Sent by MDV Accounts.",
+  });
+  return { subject: `${p.label} was rejected`, ...mail };
 }

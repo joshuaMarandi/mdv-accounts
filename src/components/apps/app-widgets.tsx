@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Copy, KeyRound, Plus, RotateCw, Send, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/patterns/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -180,20 +181,26 @@ export function NewKeyButton({ appId, mode }: { appId: string; mode: "live" | "t
 export function RevokeKeyButton({ keyId, prefix }: { keyId: string; prefix: string }) {
   const router = useRouter();
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="text-danger"
-      onClick={async () => {
-        if (!window.confirm(`Revoke ${prefix}? The app stops working with it at once.`)) return;
+    <ConfirmDialog
+      title={`Revoke ${prefix}?`}
+      description="The app stops working with it at once."
+      confirmLabel="Revoke key"
+      destructive
+      trigger={
+        <Button variant="ghost" size="sm" className="text-danger">
+          Revoke
+        </Button>
+      }
+      onConfirm={async () => {
         const r = await revokeKey(keyId);
-        if (!r.ok) return toast.error(r.error);
-        toast.success("Key revoked");
+        if (!r.ok) {
+          toast.error(r.error);
+          return;
+        }
+        toast.success("Key revoked.");
         router.refresh();
       }}
-    >
-      Revoke
-    </Button>
+    />
   );
 }
 
@@ -268,19 +275,25 @@ export function AppSettingsDialog({ app }: { app: { id: string; name: string; we
               >
                 Show webhook secret
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={async () => {
-                  if (!window.confirm("Make a new webhook secret? The app must be given the new one, or it will refuse the webhooks.")) return;
+              <ConfirmDialog
+                title="Make a new webhook secret?"
+                description="The app must be given the new one, or it will refuse the webhooks."
+                confirmLabel="Make new secret"
+                trigger={
+                  <Button type="button" variant="outline" size="sm">
+                    <RotateCw /> New webhook secret
+                  </Button>
+                }
+                onConfirm={async () => {
                   const r = await rotateSecret(app.id);
-                  if (!r.ok) return toast.error(r.error);
+                  if (!r.ok) {
+                    toast.error(r.error);
+                    return;
+                  }
+                  toast.success("New webhook secret made.");
                   setSecret(r.data.secret);
                 }}
-              >
-                <RotateCw /> New webhook secret
-              </Button>
+              />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>

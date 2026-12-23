@@ -33,7 +33,7 @@ export default async function ProductsPage() {
           <TableBody>
             {((data ?? []) as ProductRow[]).map((p) => (
               <TableRow key={p.id} className={p.active ? undefined : "opacity-60"}>
-                <TableCell className="font-mono text-sm">{p.code ?? "—"}</TableCell>
+                <TableCell className="font-mono text-sm">{p.code ?? "-"}</TableCell>
                 <TableCell>
                   <span className="font-medium">{p.name}</span>
                   {p.description ? <span className="block text-xs text-muted-foreground">{p.description}</span> : null}

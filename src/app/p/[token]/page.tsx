@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Download } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 import { DocumentPreview } from "@/components/sales/document-preview";
 import { createClient } from "@/lib/supabase/server";
 import { appUrl } from "@/lib/app-url";
@@ -36,9 +36,14 @@ export default async function PublicDocumentPage({ params }: PageProps<"/p/[toke
             {d.type === "invoice" && Number(d.balance) > 0 && d.status !== "void" ? <span className="ml-2 text-base font-normal text-[#17211e]">· {money(d.balance, d.currency)} due</span> : null}
           </p>
         </div>
-        <a href={`/p/${token}/pdf`} className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#d98b1f] px-5 font-semibold text-[#2a1b00] shadow-[0_3px_0_0_#8a5410] active:translate-y-[3px] active:shadow-none">
-          <Download className="size-4" /> Download PDF
-        </a>
+        <div className="flex flex-wrap gap-2">
+          <a href={`/p/${token}/pdf`} target="_blank" rel="noopener" className="inline-flex h-12 items-center gap-2 rounded-lg border border-[#0f5c4d]/45 bg-white px-5 font-semibold text-[#0f5c4d] hover:border-[#0f5c4d] hover:bg-[#0f5c4d]/10">
+            <FileText className="size-5" /> View PDF
+          </a>
+          <a href={`/p/${token}/pdf?download=1`} download className="inline-flex h-12 items-center gap-2 rounded-lg bg-[#0f5c4d] px-6 text-base font-semibold text-white shadow-xs hover:bg-[#0f5c4d]/85 active:translate-y-px">
+            <Download className="size-5" /> Download
+          </a>
+        </div>
       </div>
       <DocumentPreview data={doc} today={todayISO()} />
       <p className="mt-6 text-center text-xs text-[#55625e]">Sent through MDV Accounts</p>
