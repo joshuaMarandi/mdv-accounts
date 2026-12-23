@@ -24,9 +24,9 @@ import { buildResourceTree, filterTree, type ResourceNode } from "@/lib/permissi
 import { DynamicIcon } from "./icon";
 
 const basePath = (path: string | null) => (path ? path.split("?")[0]! : "");
-const label = (n: ResourceNode) => (n.label_prefix ? `${n.label_prefix}. ${n.name}` : n.name);
+const label = (n: ResourceNode) => n.name;
 
-/** The menu: numbered groups the user may see, built from the permissions. */
+/** The menu: the groups the user may see, built from the permissions. */
 export function AppSidebar() {
   const { permissions, session } = usePermissions();
   const pathname = usePathname();
