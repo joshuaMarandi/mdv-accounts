@@ -12,14 +12,15 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { saveProject } from "./actions";
+import { LogoField } from "@/components/patterns/logo-field";
+import { removeProjectLogo, saveProject, uploadProjectLogo } from "./actions";
 
-export type ProjectRow = { id: string; code: string; name: string; description: string | null; lead_id: string | null; active: boolean; is_default: boolean; members: string[] };
+export type ProjectRow = { id: string; code: string; name: string; description: string | null; lead_id: string | null; active: boolean; is_default: boolean; logo_url: string | null; members: string[] };
 export type Person = { id: string; full_name: string };
 
 const NONE = "__none__";
 
-/** Add or change a project: code, name, lead, who works on it, active. */
+/** Add or change a project: code, name, logo, lead, who works on it, active. */
 export function ProjectDialog({ project, people }: { project?: ProjectRow; people: Person[] }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
@@ -78,6 +79,22 @@ export function ProjectDialog({ project, people }: { project?: ProjectRow; peopl
               <Input id="name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} required />
             </Field>
           </div>
+          {project ? (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Logo</legend>
+              <LogoField
+                logoUrl={project.logo_url}
+                canEdit
+                alt={`${project.name} logo`}
+                upload={(form) => uploadProjectLogo(project.id, form)}
+                remove={() => removeProjectLogo(project.id)}
+                removeDescription="This project's documents and emails will use the company logo again."
+                hint="Optional. Printed on this project's quotations, proforma invoices and invoices, and shown in their emails, in place of the company logo."
+              />
+            </fieldset>
+          ) : (
+            <p className="text-xs text-muted-foreground">You can add a logo for this project after saving it.</p>
+          )}
           <Field>
             <FieldLabel htmlFor="description">What it covers</FieldLabel>
             <Textarea id="description" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} rows={2} />

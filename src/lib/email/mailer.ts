@@ -1,7 +1,7 @@
 import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { companyLogoBytes } from "@/lib/logo";
+import { brandLogoBytes } from "@/lib/logo";
 import { LOGO_SLOT } from "@/lib/email/layout";
 
 /**
@@ -40,6 +40,8 @@ export type MailMessage = {
   attachments?: MailAttachment[];
   /** Whose logo goes in the header (the main company when not given). */
   companyId?: string | null;
+  /** A document's project: its own logo is used when it has one. */
+  projectId?: string | null;
   /** No copy to the office mailbox: sign-in links, or mail already addressed to it. */
   noCc?: boolean;
 };
@@ -64,7 +66,7 @@ async function mainCompanyId(): Promise<string | null> {
 async function withLogo(message: MailMessage): Promise<{ html: string; attachments: MailAttachment[] }> {
   const attachments = [...(message.attachments ?? [])];
   if (!message.html.includes(LOGO_SLOT)) return { html: message.html, attachments };
-  const bytes = await companyLogoBytes(message.companyId ?? (await mainCompanyId()));
+  const bytes = await brandLogoBytes(message.companyId ?? (await mainCompanyId()), message.projectId);
   if (!bytes) return { html: message.html.replaceAll(LOGO_SLOT, ""), attachments };
   attachments.push({ filename: "logo.png", content: Buffer.from(bytes), contentType: "image/png", cid: "company-logo" });
   const img = `<img src="cid:company-logo" alt="" style="display:block;max-height:48px;max-width:160px;margin:0 0 10px;border:0">`;

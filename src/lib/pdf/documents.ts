@@ -12,6 +12,8 @@ export type DocData = {
   company: {
     id?: string; name: string; legal_name: string | null; tin: string | null; vrn: string | null; address: string | null; city: string | null; country: string | null;
     phone: string | null; email: string | null; website: string | null; payment_details?: string | null; logo_url?: string | null;
+    /** Set when the document's project has its own logo: that logo is printed instead of the company's. */
+    logo_project_id?: string | null;
   };
   customer: { name: string; tin: string | null; vrn: string | null; address: string | null; city: string | null; email: string | null; phone: string | null };
   project: { code: string; name: string } | null;
@@ -72,7 +74,7 @@ async function letterhead(pdf: jsPDF, font: string, c: DocData["company"]): Prom
   pdf.setFillColor(...GREEN);
   pdf.rect(0, 0, W, 1.4, "F");
   let x = 14;
-  const logo = await companyLogoDataUrl(c.id, Boolean(c.logo_url));
+  const logo = await companyLogoDataUrl(c.id, Boolean(c.logo_url), c.logo_project_id);
   if (logo) {
     try {
       const { w, h } = fit(pdf, logo, 42, 15);

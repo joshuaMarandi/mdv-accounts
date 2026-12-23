@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { publicUrl } from "@/lib/public-origin";
 
 // Open without signing in: the landing page, sign in, public document links (/p) and the API (/api/v1, key-protected).
-const PUBLIC_PATHS = ["/", "/login", "/auth", "/forgot-password", "/reset-password", "/p", "/developers", "/api/v1", "/api/version", "/api/cron", "/icons", "/brand", "/q", "/api/company-logo", "/fonts"];
+const PUBLIC_PATHS = ["/", "/login", "/auth", "/forgot-password", "/reset-password", "/p", "/developers", "/api/v1", "/api/version", "/api/cron", "/icons", "/brand", "/q", "/api/company-logo", "/api/project-logo", "/fonts"];
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });

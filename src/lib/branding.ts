@@ -25,3 +25,7 @@ export function brandLines(b: CompanyBrand | null): string[] {
 export function logoUrlFor(companyId: string, version: number | null | undefined) {
   return version ? `/api/company-logo/${companyId}?v=${version}` : null;
 }
+
+export function projectLogoUrlFor(projectId: string, version: number | null | undefined) {
+  return version ? `/api/project-logo/${projectId}?v=${version}` : null;
+}

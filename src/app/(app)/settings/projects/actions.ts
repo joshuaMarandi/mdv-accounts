@@ -4,6 +4,10 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { friendly, type ActionResult } from "@/lib/actions";
+import { getSession } from "@/lib/auth/session";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { projectLogoPath } from "@/lib/logo";
+import { projectLogoUrlFor } from "@/lib/branding";
 
 const schema = z.object({
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_]{2,12}$/, "Code: 2 to 12 capital letters, digits or _"),
@@ -49,4 +53,41 @@ export async function saveProject(id: string | null, values: ProjectValues): Pro
   }
   revalidatePath("/settings/projects");
   return { ok: true, data: { id: projectId! } };
+}
+
+/** Checks the caller may change projects and that this project is theirs to see (row security). */
+async function projectEditor(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const session = await getSession();
+  if (!session?.company || !session.can("settings.projects", "edit")) return { ok: false, error: "You do not have permission to change this project." };
+  const { data } = await (await createClient()).from("projects").select("id").eq("id", id).is("deleted_at", null).maybeSingle();
+  if (!data) return { ok: false, error: "Project not found." };
+  return { ok: true };
+}
+
+/** Uploads a project's own logo (a PNG made in the browser, at most 2 MB). Its documents and emails use it. */
+export async function uploadProjectLogo(id: string, form: FormData): Promise<ActionResult<string>> {
+  const can = await projectEditor(id);
+  if (!can.ok) return can;
+  const file = form.get("logo");
+  if (!(file instanceof File) || !file.size) return { ok: false, error: "Choose an image." };
+  if (file.type !== "image/png") return { ok: false, error: "The logo must be a PNG image." };
+  if (file.size > 2 * 1024 * 1024) return { ok: false, error: "The logo must be under 2 MB." };
+  const { error: upErr } = await createAdminClient().storage.from("files").upload(projectLogoPath(id), file, { contentType: "image/png", upsert: true, cacheControl: "60" });
+  if (upErr) return { ok: false, error: `The logo could not be stored: ${upErr.message}` };
+  const url = projectLogoUrlFor(id, Date.now())!;
+  const { error } = await (await createClient()).from("projects").update({ logo_url: url }).eq("id", id);
+  if (error) return friendly(error);
+  revalidatePath("/settings/projects");
+  return { ok: true, data: url };
+}
+
+/** Removes a project's logo: its documents go back to the company logo. */
+export async function removeProjectLogo(id: string): Promise<ActionResult> {
+  const can = await projectEditor(id);
+  if (!can.ok) return can;
+  await createAdminClient().storage.from("files").remove([projectLogoPath(id)]);
+  const { error } = await (await createClient()).from("projects").update({ logo_url: null }).eq("id", id);
+  if (error) return friendly(error);
+  revalidatePath("/settings/projects");
+  return { ok: true, data: null };
 }

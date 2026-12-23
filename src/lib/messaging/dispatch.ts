@@ -87,6 +87,7 @@ export async function dispatchOutbox(limit = 25): Promise<{ sent: number; failed
       if (row.channel === "email") {
         const attachment = row.data.attach === false ? null : await attachmentFor(row);
         const sys = await renderSystem(row);
+        const projectId = row.document_id ? ((await admin.from("documents").select("project_id").eq("id", row.document_id).maybeSingle()).data as { project_id: string } | null)?.project_id ?? null : null;
         const res = await sendMail({
           to: row.recipient,
           subject: sys?.subject ?? row.subject ?? "MDV Accounts",
@@ -94,6 +95,7 @@ export async function dispatchOutbox(limit = 25): Promise<{ sent: number; failed
           text: sys?.text ?? row.body_text ?? "",
           attachments: attachment ? [attachment] : undefined,
           companyId: row.company_id,
+          projectId,
           noCc: row.data.no_cc === true,
         });
         ok = res.ok;

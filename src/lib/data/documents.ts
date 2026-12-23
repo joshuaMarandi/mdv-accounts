@@ -11,7 +11,7 @@ export async function loadDocData(supabase: SupabaseClient, id: string, base: st
   const [{ data: lines }, { data: customer }, { data: project }, { data: company }, source, { data: signer }] = await Promise.all([
     supabase.from("document_lines").select("*").eq("document_id", id).is("deleted_at", null).order("seq"),
     supabase.from("customers").select("name, tin, vrn, address, city, email, phone").eq("id", doc.customer_id).maybeSingle(),
-    supabase.from("projects").select("code, name").eq("id", doc.project_id).maybeSingle(),
+    supabase.from("projects").select("id, code, name, logo_url").eq("id", doc.project_id).maybeSingle(),
     supabase.from("companies").select("id, name, legal_name, tin, vrn, address, city, country, phone, email, website, logo_url, settings").eq("id", doc.company_id).maybeSingle(),
     doc.source_document_id ? supabase.from("documents").select("type, number").eq("id", doc.source_document_id).maybeSingle() : Promise.resolve({ data: null }),
     signerId ? supabase.from("profiles").select("full_name, job_title, signature_image").eq("id", signerId).maybeSingle() : Promise.resolve({ data: null }),
@@ -19,13 +19,14 @@ export async function loadDocData(supabase: SupabaseClient, id: string, base: st
   const sg = signer as { full_name: string | null; job_title: string | null; signature_image: string | null } | null;
   const { settings, ...co } = (company ?? {}) as DocData["company"] & { settings?: { payment_details?: string } };
   const s = settings ?? {};
+  const pr = project as { id: string; code: string; name: string; logo_url: string | null } | null;
   return {
     raw: doc,
     document: doc,
     lines: (lines ?? []) as DocData["lines"],
     customer: (customer ?? { name: "", tin: null, vrn: null, address: null, city: null, email: null, phone: null }) as DocData["customer"],
-    project: (project ?? null) as DocData["project"],
-    company: { ...(co as DocData["company"]), payment_details: s.payment_details ?? null },
+    project: pr ? { code: pr.code, name: pr.name } : null,
+    company: withProjectLogo({ ...(co as DocData["company"]), payment_details: s.payment_details ?? null }, pr),
     source: (source.data ?? null) as DocData["source"],
     signer: sg ? { name: sg.full_name, job_title: sg.job_title, signature: sg.signature_image, signed_at: doc.signed_at } : null,
     publicUrl: doc.public_token && base ? `${base}/p/${doc.public_token}` : null,
@@ -35,14 +36,21 @@ export async function loadDocData(supabase: SupabaseClient, id: string, base: st
 /** The public view (no sign-in) by token, in the same shape. */
 export function docDataFromPublic(p: Record<string, unknown>, base: string | null, token: string): DocData {
   const company = p.company as DocData["company"] & { payment_details?: string | null };
+  const pr = (p.project ?? null) as { id?: string; code: string; name: string; logo_url?: string | null } | null;
   return {
     document: p.document as DocData["document"],
     lines: p.lines as DocData["lines"],
     customer: p.customer as DocData["customer"],
-    project: (p.project ?? null) as DocData["project"],
+    project: pr ? { code: pr.code, name: pr.name } : null,
     source: (p.source ?? null) as DocData["source"],
-    company: { ...company, payment_details: company.payment_details ?? null },
+    company: withProjectLogo({ ...company, payment_details: company.payment_details ?? null }, pr),
     signer: (p.signer ?? null) as DocData["signer"],
     publicUrl: base ? `${base}/p/${token}` : null,
   };
+}
+
+/** A project with its own logo puts it on its documents in place of the company logo. */
+function withProjectLogo(company: DocData["company"], project: { id?: string; logo_url?: string | null } | null): DocData["company"] {
+  if (!project?.id || !project.logo_url) return company;
+  return { ...company, logo_url: project.logo_url, logo_project_id: project.id };
 }

@@ -9,7 +9,7 @@ export default async function ProjectsPage() {
   const session = await requirePermission("settings.projects", "view");
   const supabase = await createClient();
   const [{ data: projects }, { data: members }, { data: people }] = await Promise.all([
-    supabase.from("projects").select("id, code, name, description, lead_id, active, is_default").is("deleted_at", null).order("is_default", { ascending: false }).order("code"),
+    supabase.from("projects").select("id, code, name, description, lead_id, active, is_default, logo_url").is("deleted_at", null).order("is_default", { ascending: false }).order("code"),
     supabase.from("project_members").select("project_id, user_id"),
     supabase.from("profiles").select("id, full_name").eq("is_active", true).order("full_name"),
   ]);
@@ -37,7 +37,15 @@ export default async function ProjectsPage() {
           <TableBody>
             {list.map((p) => (
               <TableRow key={p.id}>
-                <TableCell className="font-mono text-sm font-semibold">{p.code}</TableCell>
+                <TableCell className="font-mono text-sm font-semibold">
+                  <span className="flex items-center gap-2">
+                    {p.logo_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- the project's uploaded logo
+                      <img src={p.logo_url} alt="" className="h-6 max-w-12 rounded-sm bg-white object-contain" />
+                    ) : null}
+                    {p.code}
+                  </span>
+                </TableCell>
                 <TableCell>
                   <span className="font-medium">{p.name}</span>
                   {p.is_default ? <span className="ml-2 text-xs text-muted-foreground">(default for documents not tied to an app)</span> : null}
