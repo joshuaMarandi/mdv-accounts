@@ -16,7 +16,7 @@ type Row = { id: string; type: string; number: string | null; status: string; is
 export default async function DocumentsPage({ params, searchParams }: PageProps<"/sales/[kind]">) {
   const { kind: slug } = await params;
   // The dates from the top bar filter on the server: only that period is read (and the cards follow it).
-  const range = rangeFromParams(await searchParams);
+  const range = rangeFromParams(await searchParams, { defaultMonth: true });
   if (!isKind(slug)) notFound();
   const kind = KINDS[slug];
   const session = await requirePermission(kind.resource, "view");

@@ -69,10 +69,13 @@ export function useHeaderDates(enabled: boolean, options?: HeaderDateOptions): b
   return enabled && !!ctx;
 }
 
+/** Every page's date picker works like the dashboard's: months first, on the current month until changed. */
+const PAGE_DEFAULT: HeaderDateOptions = { first: "month", defaultMonth: true };
+
 /** The defaults the page asked for (used to read the dates when the address has none). */
 export function useHeaderDateOptions(): HeaderDateOptions {
   const ctx = React.useContext(HeaderToolsContext);
-  return ctx ? ([...ctx.requests.values()].find((o) => o.defaultPeriod || o.allowAll === false || o.first || o.defaultMonth || o.defaultDay) ?? {}) : {};
+  return ctx ? ([...ctx.requests.values()].find((o) => o.defaultPeriod || o.allowAll === false || o.first || o.defaultMonth || o.defaultDay) ?? PAGE_DEFAULT) : PAGE_DEFAULT;
 }
 
 /** Placed by a page (or its summary): this page is filtered by the date picker in the top bar. */
@@ -95,13 +98,13 @@ export function HeaderToolsSlot() {
   const setSlot = ctx?.setSlot;
   const ref = React.useCallback((el: HTMLDivElement | null) => setSlot?.(el), [setSlot]);
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2">
       {ctx && ctx.requests.size > 0 ? (
         <React.Suspense fallback={null}>
           <UrlDateFilter inHeader defaultPeriod={options.defaultPeriod} allowAll={options.allowAll !== false} first={options.first} defaultMonth={options.defaultMonth} defaultDay={options.defaultDay} />
         </React.Suspense>
       ) : null}
-      <div ref={ref} className="flex items-center gap-2 empty:hidden" />
+      <div ref={ref} className="flex flex-wrap items-center justify-end gap-2 empty:hidden" />
     </div>
   );
 }

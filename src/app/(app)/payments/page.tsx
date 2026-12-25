@@ -7,16 +7,21 @@ import { Tiles } from "@/components/patterns/tiles";
 import { requirePermission } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { METHODS, money } from "@/lib/sales";
+import { rangeFromParams } from "@/lib/date-range";
 
 type Row = { id: string; payment_date: string; receipt_number: string | null; method: string; reference: string | null; amount: number; currency: string; amount_tzs: number; unallocated: number; status: string; source: string; customer: { name: string } | null; project: { code: string } | null };
 
-export default async function PaymentsPage() {
+export default async function PaymentsPage({ searchParams }: PageProps<"/payments">) {
   const session = await requirePermission("payments.received", "view");
+  // The month (or dates) in the top bar: the cards and the table follow it.
+  const range = rangeFromParams(await searchParams, { defaultMonth: true });
   const supabase = await createClient();
-  const { data } = await supabase
+  let query = supabase
     .from("payments")
     .select("id, payment_date, receipt_number, method, reference, amount, currency, amount_tzs, unallocated, status, source, customer:customers(name), project:projects(code)")
-    .is("deleted_at", null)
+    .is("deleted_at", null);
+  if (range) query = query.gte("payment_date", range.from).lte("payment_date", range.to);
+  const { data } = await query
     .order("status", { ascending: true })
     .order("payment_date", { ascending: false })
     .limit(3000);

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { InHeader } from "./header-tools";
 
 type PageTitle = { title: string; description?: string } | null;
 
@@ -43,13 +44,17 @@ export function TopbarTitle() {
   );
 }
 
-/** A page's title (to the top bar) and its buttons (on the right). */
+/** A page's title and its buttons and pickers, both in the top bar, so the page itself shows only its content. */
 export function PageHeader({ title, description, actions, className }: { title: string; description?: string; actions?: React.ReactNode; className?: string }) {
   return (
     <>
       <SetPageTitle title={title} description={description} />
       <h2 className="print-only text-xl font-semibold">{title}</h2>
-      {actions ? <div className={cn("flex flex-wrap items-center justify-end gap-2", className)}>{actions}</div> : null}
+      {actions ? (
+        <InHeader>
+          <div className={cn("no-print flex flex-wrap items-center justify-end gap-2", className)}>{actions}</div>
+        </InHeader>
+      ) : null}
     </>
   );
 }
