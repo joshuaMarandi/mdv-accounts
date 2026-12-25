@@ -46,13 +46,13 @@ export async function inviteUser(values: InviteValues): Promise<ActionResult<{ e
   if (roleErr) return friendly(roleErr);
 
   const mail = brandedEmail({
-    heading: "You are invited to MDV Accounts",
+    heading: "You are invited to Accounts",
     greeting: `Hello ${v.full_name.split(" ")[0]},`,
-    paragraphs: [`${session.profile.full_name} added you to MDV Accounts, where MDV keeps its quotations, invoices, payments and project funds.`, "Use the button to choose your password. Then sign in with this email address."],
+    paragraphs: [`${session.profile.full_name} added you to Accounts, where MDV keeps its quotations, invoices, payments and project funds.`, "Use the button to choose your password. Then sign in with this email address."],
     button: { label: "Choose my password", url: authLink(await appUrl(), data.properties.hashed_token, "invite") },
     note: "The link works once. If it has expired, use \"Forgot your password?\" on the sign-in page.",
   });
-  const sent = await sendMail({ to: v.email, subject: "Your MDV Accounts invitation", ...mail, noCc: true }); // a sign-in link: never copied to a shared mailbox
+  const sent = await sendMail({ to: v.email, subject: "Your Accounts invitation", ...mail, noCc: true }); // a sign-in link: never copied to a shared mailbox
   revalidatePath("/settings/users");
   return { ok: true, data: { emailed: sent.ok } };
 }

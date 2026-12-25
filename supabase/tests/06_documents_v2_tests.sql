@@ -91,7 +91,11 @@ begin
   num := r ->> 'number';
   perform pg_temp.check('a sent quotation has an unguessable Accept / Reject token', length(tok) = 64 and r ->> 'revision' = '1');
   perform pg_temp.check('the sender signs the quotation', (select signed_by = acc and signed_at is not null from public.documents where id = qt));
-  perform pg_temp.check('the public view carries the signer and signature', (public.public_document((select public_token from public.documents where id = qt)) -> 'signer' ->> 'signature') like 'data:image/png%');
+  -- The signature on every document is the director's, from the company settings (v3).
+  perform pg_temp.as_user(ceo);
+  perform public.set_director_signature('Chiku CEO', 'data:image/png;base64,iVBORw0KGgo=');
+  perform pg_temp.as_user(acc);
+  perform pg_temp.check('the public view carries the director''s signature', (public.public_document((select public_token from public.documents where id = qt)) -> 'signer' ->> 'signature') like 'data:image/png%');
 
   -- The customer, with no sign-in.
   perform pg_temp.as_anon();

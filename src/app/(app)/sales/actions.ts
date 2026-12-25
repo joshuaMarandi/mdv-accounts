@@ -62,47 +62,80 @@ export async function saveDocument(id: string | null, doc: DocInput, lines: Line
   return { ok: true, data: { id: res.data } };
 }
 
+/** Who may receive a customer's document (or receipt) by email: the contacts set to get it. */
+export type DocRecipient = { email: string; name: string | null; contact_id: string | null };
+
 /**
- * Sends (quotation, invoice), issues (delivery note) or approves (credit note): the number is given,
- * then the email (with the PDF) and the SMS go to the recipients chosen.
+ * Sends (quotation, invoice), issues (delivery note) or approves (credit note): the number is given, then
+ * the email (with the PDF) goes only to the contacts set to receive this document, each with their own
+ * Accept / Reject link on a quotation. An accepted quotation is never sent again; a rejected one is sent
+ * again as its next revision (same number).
  */
 export async function sendDocument(id: string, opts: { emails: string[]; phones: string[]; note?: string; reminder?: boolean }): Promise<ActionResult<{ number: string; queued: number }>> {
+  const supabase = await createClient();
+  const { data: current } = await supabase.from("documents").select("type, status, customer_id").eq("id", id).maybeSingle();
+  const cur = current as { type: string; status: string; customer_id: string } | null;
+  if (!cur) return { ok: false, error: "The document could not be read." };
+  if (cur.type === "quotation" && cur.status === "accepted") return { ok: false, error: "This quotation is accepted. It is not sent again." };
+  // Only the contacts set to receive this document (checked here, not only in the dialog).
+  const allowed = await rpc<DocRecipient[]>("customer_recipients", { p_customer: cur.customer_id, p_kind: cur.type });
+  if (!allowed.ok) return allowed;
+  const byEmail = new Map((allowed.data ?? []).map((r) => [r.email.toLowerCase(), r]));
+  const emails = [...new Set(opts.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  const notAllowed = emails.filter((e) => !byEmail.has(e));
+  if (notAllowed.length) return { ok: false, error: `${notAllowed.join(", ")} is not set to receive this document. Change it in the customer's contacts.` };
+  if (cur.type === "quotation" && cur.status === "declined") {
+    const revised = await rpc<number>("revise_quotation", { p_id: id });
+    if (!revised.ok) return revised;
+  }
   const issued = await rpc<{ number: string; status: string; public_token: string; action_token?: string | null; revision?: number }>("issue_document", { p_id: id });
   if (!issued.ok) return issued;
-  const supabase = await createClient();
   const base = await appUrl();
   const data = await loadDocData(supabase, id, base);
   if (!data) return { ok: false, error: "The document could not be read." };
-  const { data: cust } = await supabase.from("customers").select("language").eq("id", (data.raw as { customer_id: string }).customer_id).maybeSingle();
-  const msg = documentMessage({
-    lang: ((cust as { language?: string } | null)?.language as "en" | "sw") ?? "en",
-    type: data.document.type,
-    number: issued.data.number,
-    customerName: data.customer.name,
-    company: data.company.legal_name || data.company.name,
-    total: Number(data.document.total),
-    balance: Number(data.document.balance),
-    currency: data.document.currency,
-    dueDate: data.document.due_date,
-    validUntil: data.document.valid_until,
-    url: data.publicUrl ?? null,
-    note: opts.note?.trim() || undefined,
-    reminder: opts.reminder,
-    // A quotation carries Accept and Reject buttons (its own token, no sign-in).
-    respondUrl: data.document.type === "quotation" && data.document.status === "sent" && base ? actionUrl(base, issued.data.action_token ?? (data.raw as { action_token?: string | null }).action_token) : null,
-    revision: Number(issued.data.revision ?? data.document.revision ?? 1),
-  });
+  const { data: cust } = await supabase.from("customers").select("language").eq("id", cur.customer_id).maybeSingle();
+  const lang = ((cust as { language?: string } | null)?.language as "en" | "sw") ?? "en";
+  const answerable = data.document.type === "quotation" && data.document.status === "sent" && !!base;
+  const message = (recipientName: string | null, respondUrl: string | null) =>
+    documentMessage({
+      lang,
+      type: data.document.type,
+      number: issued.data.number,
+      customerName: data.customer.name,
+      recipientName,
+      company: data.company.legal_name || data.company.name,
+      total: Number(data.document.total),
+      balance: Number(data.document.balance),
+      currency: data.document.currency,
+      dueDate: data.document.due_date,
+      validUntil: data.document.valid_until,
+      url: data.publicUrl ?? null,
+      note: opts.note?.trim() || undefined,
+      reminder: opts.reminder,
+      respondUrl,
+      revision: Number(issued.data.revision ?? data.document.revision ?? 1),
+    });
   let queued = 0;
-  for (const email of [...new Set(opts.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))]) {
-    const r = await rpc("queue_message", { p_document: id, p_channel: "email", p_recipient: email, p_template: opts.reminder ? "document_reminder" : "document", p_subject: msg.subject, p_body: msg.text, p_data: { html: msg.html } });
-    if (!r.ok) return r;
+  for (const email of emails) {
+    const r = byEmail.get(email)!;
+    // Each recipient of a quotation gets their own Accept / Reject link, so the answer carries their name.
+    let respondUrl: string | null = null;
+    if (answerable) {
+      const token = await rpc<string>("quotation_recipient", { p_document: id, p_email: email, p_name: r.name, p_contact: r.contact_id });
+      if (!token.ok) return token;
+      respondUrl = actionUrl(base!, token.data);
+    }
+    const msg = message(r.name, respondUrl);
+    const q = await rpc("queue_message", { p_document: id, p_channel: "email", p_recipient: email, p_template: opts.reminder ? "document_reminder" : "document", p_subject: msg.subject, p_body: msg.text, p_data: { html: msg.html } });
+    if (!q.ok) return q;
     queued++;
   }
+  const sms = message(null, null).sms;
   for (const raw of [...new Set(opts.phones.filter(Boolean))]) {
     const phone = normalizePhone(raw);
     if (!phone) return { ok: false, error: `Not a valid phone number: ${raw}` };
-    const r = await rpc("queue_message", { p_document: id, p_channel: "sms", p_recipient: phone, p_template: "document_sms", p_subject: null, p_body: msg.sms, p_data: {} });
-    if (!r.ok) return r;
+    const q = await rpc("queue_message", { p_document: id, p_channel: "sms", p_recipient: phone, p_template: "document_sms", p_subject: null, p_body: sms, p_data: {} });
+    if (!q.ok) return q;
     queued++;
   }
   if (queued) sendSoon();

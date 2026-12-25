@@ -24,7 +24,7 @@ export default async function UsersPage() {
 
   return (
     <>
-      <PageHeader title="Users" description="Everyone who signs in to MDV Accounts, with their roles." actions={session.can("settings.users", "create") ? <InviteUserDialog roles={roleList} /> : null} />
+      <PageHeader title="Users" description="Everyone who signs in to Accounts, with their roles." actions={session.can("settings.users", "create") ? <InviteUserDialog roles={roleList} /> : null} />
       <div className="page-card overflow-x-auto rounded-xl border bg-card">
         <Table>
           <TableHeader>

@@ -7,7 +7,8 @@ import { todayISO } from "@/lib/utils";
 /** The customer's PDF from the public link (no sign-in). */
 export async function GET(req: Request, { params }: RouteContext<"/p/[token]/pdf">) {
   const { token } = await params;
-  const { data } = await (await createClient()).rpc("public_document", { p_token: token });
+  // Opening or downloading the PDF is recorded in the document's history.
+  const { data } = await (await createClient()).rpc("public_document", { p_token: token, p_via: "pdf" });
   if (!data) return new Response("This link is not valid any more.", { status: 404 });
   const doc = docDataFromPublic(data as Record<string, unknown>, await appUrl(), token);
   const pdf = await documentPdf(doc, todayISO());

@@ -9,20 +9,25 @@ import { requirePermission } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { displayStatus, isKind, KINDS, money } from "@/lib/sales";
 import { todayISO } from "@/lib/utils";
+import { rangeFromParams } from "@/lib/date-range";
 
 type Row = { id: string; type: string; number: string | null; status: string; issue_date: string; due_date: string | null; valid_until: string | null; currency: string; fx_rate: number; total: number; balance: number; customer: { name: string } | null; project: { code: string } | null };
 
-export default async function DocumentsPage({ params }: PageProps<"/sales/[kind]">) {
+export default async function DocumentsPage({ params, searchParams }: PageProps<"/sales/[kind]">) {
   const { kind: slug } = await params;
+  // The dates from the top bar filter on the server: only that period is read (and the cards follow it).
+  const range = rangeFromParams(await searchParams);
   if (!isKind(slug)) notFound();
   const kind = KINDS[slug];
   const session = await requirePermission(kind.resource, "view");
   const supabase = await createClient();
-  const { data } = await supabase
+  let query = supabase
     .from("documents")
     .select("id, type, number, status, issue_date, due_date, valid_until, currency, fx_rate, total, balance, subject, customer:customers(name), project:projects(code)")
     .eq("type", kind.type)
-    .is("deleted_at", null)
+    .is("deleted_at", null);
+  if (range) query = query.gte("issue_date", range.from).lte("issue_date", range.to);
+  const { data } = await query
     .order("issue_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(3000);

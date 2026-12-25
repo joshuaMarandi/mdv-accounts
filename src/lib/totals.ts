@@ -32,13 +32,22 @@ export function documentTotals(d: { subtotal: number | string; discount_total: n
   return { total, discountPct, discount, afterDiscount, vatRate, vat, grand: Number(d.total) || 0 };
 }
 
-/** The five lines with their labels, in order. */
-export function totalLines(t: TotalCard): { label: string; value: number; minus?: boolean; strong?: boolean }[] {
+/**
+ * The five lines with their labels, in order. With a currency, it goes on the label ("Total (TZS)") and
+ * the values are numbers only.
+ */
+export function totalLines(t: TotalCard, currency?: string): { label: string; value: number; minus?: boolean; strong?: boolean }[] {
+  const c = currency ? ` (${currency})` : "";
   return [
-    { label: "Total", value: t.total },
-    { label: `Discount (${pctText(t.discountPct)}%)`, value: t.discount, minus: true },
-    { label: "Total after discount", value: t.afterDiscount },
-    { label: `VAT (${pctText(t.vatRate)}%)`, value: t.vat },
-    { label: "Grand total", value: t.grand, strong: true },
+    { label: `Total${c}`, value: t.total },
+    { label: `Discount ${pctText(t.discountPct)}%${c}`, value: t.discount, minus: true },
+    { label: `Total after discount${c}`, value: t.afterDiscount },
+    { label: `VAT ${pctText(t.vatRate)}%${c}`, value: t.vat },
+    { label: `Grand total${c}`, value: t.grand, strong: true },
   ];
+}
+
+/** A total card value: numbers only, two decimals ("7,000,000.00"). */
+export function cardNumber(v: number) {
+  return new Intl.NumberFormat("en-TZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 }

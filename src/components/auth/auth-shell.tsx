@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { TiltCard } from "./tilt-card";
+import { OWNER_NAME, SYSTEM_NAME } from "@/lib/branding";
 
 /**
  * Sign-in pages: the brand green with faint ledger lines, the message on the left, a raised card with
@@ -19,7 +20,10 @@ export function AuthShell({ title, description, children }: { title: string; des
           <Link href="/" className="flex items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-white/70">
             {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG mark */}
             <img src="/brand/mdv-mark.svg" alt="" className="size-10 rounded-lg ring-1 ring-white/20" />
-            <span className="text-lg font-semibold">MDV Accounts</span>
+            <span className="leading-tight">
+              <span className="block text-lg font-semibold">{SYSTEM_NAME}</span>
+              <span className="block text-xs text-white/75">{OWNER_NAME}</span>
+            </span>
           </Link>
           <Link href="/" className="flex h-11 items-center gap-2 rounded-full border border-white/30 bg-white/10 px-4 text-sm font-medium transition-colors hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none">
             <ArrowLeft className="size-4" aria-hidden="true" /> Back to home
@@ -36,7 +40,9 @@ export function AuthShell({ title, description, children }: { title: string; des
               <p className="mt-4 max-w-md text-white/85">Quotations, invoices, delivery notes, payments and project funds for FMS, Dereva Kiganjani, Ukaguzi Magari and the rest of MDV.</p>
             </div>
             <TiltCard className="w-full p-6 md:ml-auto md:max-w-md md:p-8">
-              <p className="text-sm font-medium text-[#0f5c4d]">MDV Accounts</p>
+              <p className="text-sm font-medium text-[#0f5c4d]">
+                {SYSTEM_NAME} <span className="font-normal text-[#3f4a46]">· {OWNER_NAME}</span>
+              </p>
               <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#17211e]">{title}</h1>
               {description ? <p className="mt-1 text-sm text-[#3f4a46]">{description}</p> : null}
               <div className="mt-6">{children}</div>

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { AUTH_INPUT, AUTH_LABEL } from "@/components/auth/auth-input";
 
 export function ForgotPasswordForm() {
   const [email, setEmail] = React.useState("");
@@ -29,10 +30,10 @@ export function ForgotPasswordForm() {
         </Alert>
       ) : null}
       <Field>
-        <FieldLabel htmlFor="email" className="text-[#17211e]">
+        <FieldLabel htmlFor="email" className={AUTH_LABEL}>
           Email
         </FieldLabel>
-        <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" className="h-12 bg-white" />
+        <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" className={AUTH_INPUT} />
       </Field>
       <Button type="submit" size="lg" className="h-12 w-full" disabled={busy || sent}>
         Send the link

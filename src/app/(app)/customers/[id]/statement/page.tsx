@@ -25,13 +25,13 @@ export default async function StatementPage({ params, searchParams }: PageProps<
   const [{ data: c }, { data: rows }, { data: contacts }] = await Promise.all([
     supabase.from("customers").select("name, currency, email").eq("id", id).maybeSingle(),
     supabase.rpc("customer_statement", { p_customer: id, p_from: from, p_to: to }),
-    supabase.from("customer_contacts").select("email").eq("customer_id", id).eq("is_billing", true),
+    supabase.rpc("customer_recipients", { p_customer: id, p_kind: "invoice" }),
   ]);
   if (!c) notFound();
   const cust = c as { name: string; currency: string; email: string | null };
   const list = (rows ?? []) as StatementRow[];
   const closing = list[list.length - 1]?.balance ?? 0;
-  const emails = [...new Set([...((contacts ?? []) as { email: string | null }[]).map((x) => x.email), cust.email].filter(Boolean) as string[])];
+  const emails = [...new Set(((contacts ?? []) as { email: string }[]).map((x) => x.email).filter(Boolean))];
   return (
     <>
       <PageHeader

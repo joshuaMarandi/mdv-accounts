@@ -11,11 +11,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { respondToQuotation } from "./actions";
 
 /** Accept, or reject with a reason (required). */
-export function RespondForm({ token, initial }: { token: string; initial: "accept" | "reject" | null }) {
+export function RespondForm({ token, initial, defaultName = "" }: { token: string; initial: "accept" | "reject" | null; defaultName?: string }) {
   const router = useRouter();
   const [choice, setChoice] = React.useState<"accept" | "reject" | null>(initial);
   const [reason, setReason] = React.useState("");
-  const [name, setName] = React.useState("");
+  const [name, setName] = React.useState(defaultName);
   const [busy, setBusy] = React.useState(false);
 
   async function submit(e: React.FormEvent) {

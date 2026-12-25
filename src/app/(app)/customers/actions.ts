@@ -5,8 +5,18 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { rpc } from "@/lib/rpc";
 import { friendly, type ActionResult } from "@/lib/actions";
+import { CONTACT_DOCUMENTS } from "@/lib/contacts";
 
-const contact = z.object({ id: z.string().uuid().optional(), name: z.string().trim().min(1, "Each contact needs a name"), position: z.string().trim().optional(), email: z.union([z.literal(""), z.string().trim().email("A contact email is not valid")]).optional(), phone: z.string().trim().optional(), is_billing: z.boolean() });
+const contact = z.object({
+  id: z.string().uuid().optional(),
+  name: z.string().trim().min(1, "Each contact needs a name"),
+  position: z.string().trim().optional(),
+  email: z.union([z.literal(""), z.string().trim().email("A contact email is not valid")]).optional(),
+  phone: z.string().trim().optional(),
+  receives_email: z.boolean(),
+  documents: z.array(z.enum(CONTACT_DOCUMENTS)),
+});
+export type ContactValues = z.input<typeof contact>;
 const schema = z.object({
   kind: z.enum(["company", "person"]),
   name: z.string().trim().min(2, "Enter the customer's name"),
@@ -22,13 +32,12 @@ const schema = z.object({
   credit_limit: z.union([z.literal(""), z.coerce.number().min(0)]).optional(),
   language: z.enum(["en", "sw"]),
   notes: z.string().trim().optional(),
-  contacts: z.array(contact),
 });
 export type CustomerValues = z.input<typeof schema>;
 
 const blank = (s: string | undefined | null) => (s && String(s).length ? String(s) : null);
 
-/** Adds (no id) or changes a customer and their contacts. */
+/** Adds (no id) or changes a customer. Contacts are kept in their own dialog (saveContacts). */
 export async function saveCustomer(id: string | null, values: CustomerValues): Promise<ActionResult<{ id: string }>> {
   const parsed = schema.safeParse(values);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the form." };
@@ -49,23 +58,38 @@ export async function saveCustomer(id: string | null, values: CustomerValues): P
     if (error) return friendly(error);
     customerId = (data as { id: string }).id;
   }
-  // Contacts: update the kept ones, add the new ones, delete the ones taken off.
-  const { data: existing } = await supabase.from("customer_contacts").select("id").eq("customer_id", customerId!);
-  const keep = new Set(v.contacts.map((c) => c.id).filter(Boolean));
+  revalidatePath("/customers");
+  revalidatePath(`/customers/${customerId}`);
+  return { ok: true, data: { id: customerId! } };
+}
+
+/**
+ * A company customer's contact people, each with their own email settings: whether they get emails, and
+ * which documents. Kept ones are updated, new ones added, the ones taken off deleted (soft).
+ */
+export async function saveContacts(customerId: string, contacts: ContactValues[]): Promise<ActionResult> {
+  const parsed = z.array(contact).safeParse(contacts);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the contacts." };
+  const list = parsed.data;
+  const wrong = list.find((c) => c.receives_email && !c.email);
+  if (wrong) return { ok: false, error: `${wrong.name} gets emails but has no email address.` };
+  const supabase = await createClient();
+  const { data: existing, error: readErr } = await supabase.from("customer_contacts").select("id").eq("customer_id", customerId).is("deleted_at", null);
+  if (readErr) return friendly(readErr);
+  const keep = new Set(list.map((c) => c.id).filter(Boolean));
   for (const c of (existing ?? []) as { id: string }[]) {
     if (!keep.has(c.id)) {
       const r = await rpc("soft_delete", { p_table: "customer_contacts", p_id: c.id });
       if (!r.ok) return r;
     }
   }
-  for (const c of v.contacts) {
-    const r = { name: c.name, position: blank(c.position), email: blank(c.email), phone: blank(c.phone), is_billing: c.is_billing };
-    const { error } = c.id ? await supabase.from("customer_contacts").update(r).eq("id", c.id) : await supabase.from("customer_contacts").insert({ ...r, customer_id: customerId });
+  for (const c of list) {
+    const row = { name: c.name, position: blank(c.position), email: blank(c.email)?.toLowerCase() ?? null, phone: blank(c.phone), receives_email: c.receives_email, is_billing: c.receives_email, documents: c.documents };
+    const { error } = c.id ? await supabase.from("customer_contacts").update(row).eq("id", c.id) : await supabase.from("customer_contacts").insert({ ...row, customer_id: customerId });
     if (error) return friendly(error);
   }
-  revalidatePath("/customers");
   revalidatePath(`/customers/${customerId}`);
-  return { ok: true, data: { id: customerId! } };
+  return { ok: true, data: null };
 }
 
 export async function deleteCustomer(id: string): Promise<ActionResult> {

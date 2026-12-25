@@ -44,7 +44,7 @@ const CHAPTERS: Chapter[] = [
   {
     tag: "Connected",
     title: "Connected to every MDV app",
-    body: "The apps record their sales through one secure API; MDV Accounts invoices them, collects, and tells each app when a customer has paid.",
+    body: "The apps record their sales through one secure API; Accounts invoices them, collects, and tells each app when a customer has paid.",
     points: ["One API key per app", "Webhooks back to the app", "Subscriptions invoiced on time", "Works alone too"],
     icon: Plug,
   },
@@ -156,7 +156,7 @@ export function LandingStory() {
   };
 
   return (
-    <section ref={section} aria-label="MDV Accounts" className="relative text-[#e6efec]" style={{ height: `${total * 90 + 10}svh` }}>
+    <section ref={section} aria-label="Accounts" className="relative text-[#e6efec]" style={{ height: `${total * 90 + 10}svh` }}>
       <div className="sticky top-16 h-[calc(100svh-4rem)] overflow-hidden">
         <div className="relative mx-auto grid h-full max-w-6xl grid-cols-1 grid-rows-[minmax(0,42%)_minmax(0,1fr)] gap-2 px-4 md:grid-cols-2 md:grid-rows-1 md:items-center md:gap-8 md:px-6">
           <div className="relative order-first h-full min-h-0 min-w-0 md:order-last md:h-[min(80%,560px)]">
@@ -171,7 +171,7 @@ export function LandingStory() {
                   {i === 0 ? (
                     <div>
                       <p className="inline-flex items-center gap-2 rounded-full bg-[#d98b1f] px-3 py-1 text-xs font-semibold tracking-wide text-[#2a1b00] uppercase">
-                        <span className="size-1.5 rounded-full bg-[#2a1b00]" aria-hidden="true" /> MDV Accounts
+                        <span className="size-1.5 rounded-full bg-[#2a1b00]" aria-hidden="true" /> Accounts
                       </p>
                       <h1 className="mt-4 text-3xl leading-tight font-semibold text-white md:text-5xl">Every shilling of MDV, in one ledger.</h1>
                       <p className="mt-4 max-w-xl text-base leading-relaxed opacity-90 md:text-lg">Quotations, invoices, delivery notes, payments and project funds for FMS, Dereva Kiganjani, Ukaguzi Magari and every MDV business.</p>

@@ -90,7 +90,7 @@ begin
   -- Sending gives the number, the validity and the public link.
   r := public.issue_document(qt);
   perform pg_temp.check('the quotation is numbered when sent', r ->> 'number' = 'QT-' || y || '-0001' and r ->> 'status' = 'sent');
-  perform pg_temp.check('validity and link are set', (select valid_until = issue_date + 30 and length(public_token) = 64 and sent_at is not null from public.documents where id = qt));
+  perform pg_temp.check('validity (7 days) and link are set', (select valid_until = issue_date + 7 and length(public_token) = 64 and sent_at is not null from public.documents where id = qt));
   r := public.issue_document(sq);
   perform pg_temp.check('the next quotation takes the next number', r ->> 'number' = 'QT-' || y || '-0002');
 

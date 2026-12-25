@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
+import { AUTH_INPUT, AUTH_LABEL } from "@/components/auth/auth-input";
 
 const schema = z.object({
   email: z.string().email("Enter a valid email address"),
@@ -19,8 +20,6 @@ const schema = z.object({
 });
 type Values = z.infer<typeof schema>;
 
-/** Inputs sit slightly sunk into the card. */
-const INPUT = "h-12 rounded-xl border-[#0f3d34]/20 bg-white text-base shadow-[inset_0_2px_0_rgba(15,61,52,0.08)] focus-visible:border-[#0f5c4d]";
 
 export function LoginForm({ next, inactive }: { next: string; inactive: boolean }) {
   const router = useRouter();
@@ -55,17 +54,17 @@ export function LoginForm({ next, inactive }: { next: string; inactive: boolean 
       ) : null}
       <fieldset disabled={busy} className="space-y-4">
         <Field data-invalid={!!errors.email}>
-          <FieldLabel htmlFor="email" className="text-[#17211e]">
+          <FieldLabel htmlFor="email" className={AUTH_LABEL}>
             {"Email"}
           </FieldLabel>
-          <Input id="email" type="email" autoComplete="email" inputMode="email" className={INPUT} {...form.register("email")} aria-invalid={!!errors.email} />
+          <Input id="email" type="email" autoComplete="email" inputMode="email" className={AUTH_INPUT} {...form.register("email")} aria-invalid={!!errors.email} />
           <FieldError>{errors.email?.message}</FieldError>
         </Field>
         <Field data-invalid={!!errors.password}>
-          <FieldLabel htmlFor="password" className="text-[#17211e]">
+          <FieldLabel htmlFor="password" className={AUTH_LABEL}>
             {"Password"}
           </FieldLabel>
-          <Input id="password" type="password" autoComplete="current-password" className={INPUT} {...form.register("password")} aria-invalid={!!errors.password} />
+          <Input id="password" type="password" autoComplete="current-password" className={AUTH_INPUT} {...form.register("password")} aria-invalid={!!errors.password} />
           <FieldError>{errors.password?.message}</FieldError>
         </Field>
       </fieldset>

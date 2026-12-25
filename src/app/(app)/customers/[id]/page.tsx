@@ -11,14 +11,17 @@ import { createClient } from "@/lib/supabase/server";
 import { displayStatus, docHref, money } from "@/lib/sales";
 import { todayISO } from "@/lib/utils";
 import { DeleteCustomerButton } from "./delete-button";
+import { ContactsDialog } from "./contacts-dialog";
+import { CONTACT_DOCUMENT_NAMES, type ContactDocument } from "@/lib/contacts";
 
-export default async function CustomerPage({ params }: PageProps<"/customers/[id]">) {
+export default async function CustomerPage({ params, searchParams }: PageProps<"/customers/[id]">) {
   const session = await requirePermission("catalog.customers", "view");
   const { id } = await params;
+  const openContacts = (await searchParams).contacts === "1";
   const supabase = await createClient();
   const [{ data: c }, { data: contacts }, { data: docs }, { data: pays }, { data: bal }] = await Promise.all([
     supabase.from("customers").select("*").eq("id", id).maybeSingle(),
-    supabase.from("customer_contacts").select("id, name, position, email, phone, is_billing").eq("customer_id", id).order("created_at"),
+    supabase.from("customer_contacts").select("id, name, position, email, phone, receives_email, documents").eq("customer_id", id).is("deleted_at", null).order("created_at"),
     supabase.from("documents").select("id, type, number, status, issue_date, due_date, valid_until, currency, total, balance").eq("customer_id", id).order("issue_date", { ascending: false }).limit(500),
     supabase.from("payments").select("id, payment_date, receipt_number, method, reference, amount, currency, status, unallocated").eq("customer_id", id).order("payment_date", { ascending: false }).limit(500),
     supabase.rpc("customer_balances"),
@@ -27,6 +30,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
   const cust = c as { id: string; name: string; kind: string; tin: string | null; vrn: string | null; email: string | null; phone: string | null; address: string | null; city: string | null; currency: string; terms_days: number; credit_limit: number | null; source_app: string | null; notes: string | null };
   const b = ((bal ?? []) as { customer_id: string; outstanding: number; overdue: number; credit: number; open_invoices: number; last_payment: string | null }[]).find((x) => x.customer_id === id);
   const today = todayISO();
+  const contactRows = (contacts ?? []) as { id: string; name: string; position: string | null; email: string | null; phone: string | null; receives_email: boolean; documents: ContactDocument[] }[];
   const docRows = ((docs ?? []) as { id: string; type: string; status: string; valid_until: string | null; due_date: string | null; balance: number }[]).map((d) => ({
     ...d,
     kind: { quotation: "Quotation", invoice: "Invoice", delivery_note: "Delivery note", credit_note: "Credit note" }[d.type] ?? d.type,
@@ -38,7 +42,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
     <>
       <PageHeader
         title={cust.name}
-        description={[cust.kind === "person" ? "Person" : "Company", cust.tin ? `TIN ${cust.tin}` : "", cust.source_app ? `from ${cust.source_app.toUpperCase()}` : ""].filter(Boolean).join(" · ")}
+        description={[cust.kind === "person" ? "Personal customer" : "Company", cust.tin ? `TIN ${cust.tin}` : "", cust.source_app ? `from ${cust.source_app.toUpperCase()}` : ""].filter(Boolean).join(" · ")}
         actions={
           <>
             {session.can("sales.quotations", "create") ? (
@@ -85,7 +89,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
           { label: "Payment terms", value: `${cust.terms_days} days`, sub: b?.last_payment ? `Last payment ${b.last_payment}` : "No payment yet" },
         ]}
       />
-      <Tabs defaultValue="documents" className="space-y-4">
+      <Tabs defaultValue={openContacts ? "details" : "documents"} className="space-y-4">
         <TabsList>
           <TabsTrigger value="documents">Documents</TabsTrigger>
           <TabsTrigger value="payments">Payments</TabsTrigger>
@@ -146,18 +150,39 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
               </div>
             ))}
           </dl>
-          <div className="space-y-2 rounded-xl border bg-card p-5">
-            <h2 className="font-semibold">Contacts</h2>
-            {((contacts ?? []) as { id: string; name: string; position: string | null; email: string | null; phone: string | null; is_billing: boolean }[]).map((k) => (
-              <div key={k.id} className="rounded-lg border p-3 text-sm">
-                <p className="font-medium">
-                  {k.name} {k.position ? <span className="font-normal text-muted-foreground">· {k.position}</span> : null}
-                </p>
-                <p className="text-muted-foreground">{[k.email, k.phone].filter(Boolean).join(" · ") || "No email or phone"}</p>
-                {k.is_billing ? <p className="mt-1 text-xs text-success">Gets documents</p> : null}
-              </div>
-            ))}
-            {!contacts?.length ? <p className="text-sm text-muted-foreground">No contacts.</p> : null}
+          <div className="page-card space-y-3 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">Contacts</h2>
+              {cust.kind === "company" ? (
+                <ContactsDialog
+                  customerId={id}
+                  customerName={cust.name}
+                  canEdit={session.can("catalog.customers", "edit")}
+                  initial={contactRows.map((k) => ({ id: k.id, name: k.name, position: k.position ?? "", email: k.email ?? "", phone: k.phone ?? "", receives_email: k.receives_email, documents: k.documents }))}
+                />
+              ) : null}
+            </div>
+            {cust.kind === "person" ? (
+              <p className="text-sm text-muted-foreground">A personal customer gets documents at their own email{cust.email ? ` (${cust.email})` : ", which is not set yet"}.</p>
+            ) : contactRows.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No contacts yet. Documents are sent only to contacts set to receive them, so add at least one.</p>
+            ) : (
+              contactRows.map((k) => (
+                <div key={k.id} className="rounded-lg border p-3 text-sm">
+                  <p className="font-medium">
+                    {k.name} {k.position ? <span className="font-normal text-muted-foreground">· {k.position}</span> : null}
+                  </p>
+                  <p className="text-muted-foreground">{[k.email, k.phone].filter(Boolean).join(" · ") || "No email or phone"}</p>
+                  <p className="mt-1 text-xs">
+                    {k.receives_email && k.email ? (
+                      <span className="text-success">Gets by email: {k.documents.map((d) => CONTACT_DOCUMENT_NAMES[d]).join(", ") || "nothing yet"}</span>
+                    ) : (
+                      <span className="text-muted-foreground">Gets no emails</span>
+                    )}
+                  </p>
+                </div>
+              ))
+            )}
             {session.can("catalog.customers", "delete") ? <DeleteCustomerButton id={id} name={cust.name} /> : null}
           </div>
         </TabsContent>

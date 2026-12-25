@@ -6,17 +6,17 @@ import type { DocData } from "@/lib/pdf/documents";
 export async function loadDocData(supabase: SupabaseClient, id: string, base: string | null): Promise<(DocData & { raw: Record<string, unknown> }) | null> {
   const { data: d } = await supabase.from("documents").select("*").eq("id", id).maybeSingle();
   if (!d) return null;
-  const doc = d as Record<string, unknown> & DocData["document"] & { customer_id: string; project_id: string; source_document_id: string | null; company_id: string; public_token: string | null; signed_by: string | null; approved_by: string | null; signed_at: string | null };
-  const signerId = doc.signed_by ?? doc.approved_by;
+  const doc = d as Record<string, unknown> & DocData["document"] & { customer_id: string; project_id: string; source_document_id: string | null; company_id: string; public_token: string | null; };
   const [{ data: lines }, { data: customer }, { data: project }, { data: company }, source, { data: signer }] = await Promise.all([
     supabase.from("document_lines").select("*").eq("document_id", id).is("deleted_at", null).order("seq"),
     supabase.from("customers").select("name, tin, vrn, address, city, email, phone").eq("id", doc.customer_id).maybeSingle(),
     supabase.from("projects").select("id, code, name, logo_url").eq("id", doc.project_id).maybeSingle(),
     supabase.from("companies").select("id, name, legal_name, tin, vrn, address, city, country, phone, email, website, logo_url, settings").eq("id", doc.company_id).maybeSingle(),
     doc.source_document_id ? supabase.from("documents").select("type, number").eq("id", doc.source_document_id).maybeSingle() : Promise.resolve({ data: null }),
-    signerId ? supabase.from("profiles").select("full_name, job_title, signature_image").eq("id", signerId).maybeSingle() : Promise.resolve({ data: null }),
+    // The one signature on documents: the director's, from the company settings.
+    supabase.from("company_director").select("name, signature_image").eq("company_id", doc.company_id).maybeSingle(),
   ]);
-  const sg = signer as { full_name: string | null; job_title: string | null; signature_image: string | null } | null;
+  const sg = signer as { name: string | null; signature_image: string | null } | null;
   const { settings, ...co } = (company ?? {}) as DocData["company"] & { settings?: { payment_details?: string } };
   const s = settings ?? {};
   const pr = project as { id: string; code: string; name: string; logo_url: string | null } | null;
@@ -28,7 +28,7 @@ export async function loadDocData(supabase: SupabaseClient, id: string, base: st
     project: pr ? { code: pr.code, name: pr.name } : null,
     company: withProjectLogo({ ...(co as DocData["company"]), payment_details: s.payment_details ?? null }, pr),
     source: (source.data ?? null) as DocData["source"],
-    signer: sg ? { name: sg.full_name, job_title: sg.job_title, signature: sg.signature_image, signed_at: doc.signed_at } : null,
+    signer: sg ? { name: sg.name, job_title: null, signature: sg.signature_image, signed_at: null } : null,
     publicUrl: doc.public_token && base ? `${base}/p/${doc.public_token}` : null,
   };
 }

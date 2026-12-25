@@ -22,13 +22,14 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { usePermissions } from "@/components/permissions/provider";
 import { buildResourceTree, filterTree, type ResourceNode } from "@/lib/permissions";
 import { DynamicIcon } from "./icon";
+import { OWNER_NAME, SYSTEM_NAME } from "@/lib/branding";
 
 const basePath = (path: string | null) => (path ? path.split("?")[0]! : "");
 const label = (n: ResourceNode) => n.name;
 
 /** The menu: the groups the user may see, built from the permissions. */
 export function AppSidebar() {
-  const { permissions, session } = usePermissions();
+  const { permissions } = usePermissions();
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
   const tree = React.useMemo(() => filterTree(permissions, buildResourceTree(permissions.resources)), [permissions]);
@@ -49,8 +50,8 @@ export function AppSidebar() {
           {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG mark */}
           <img src="/brand/mdv-mark.svg" alt="" className="size-8 shrink-0 rounded-md" />
           <span className="min-w-0 group-data-[collapsible=icon]:hidden">
-            <span className="block truncate text-sm leading-tight font-semibold">MDV Accounts</span>
-            <span className="block truncate text-xs opacity-75">{session.companyName}</span>
+            <span className="block truncate text-sm leading-tight font-semibold">{SYSTEM_NAME}</span>
+            <span className="block truncate text-xs opacity-75">{OWNER_NAME}</span>
           </span>
         </Link>
       </SidebarHeader>

@@ -86,6 +86,7 @@ export function DateRangeFilter({
   const [open, setOpen] = React.useState(false);
   const [from, setFrom] = React.useState(value.kind === "range" ? value.from : "");
   const [to, setTo] = React.useState(value.kind === "range" ? value.to : "");
+  const [day, setDay] = React.useState("");
   const active = value.kind !== "all";
   const clearable = active && allowAll;
 
@@ -103,7 +104,6 @@ export function DateRangeFilter({
       choose({ kind: "range", from: r.from, to: r.to });
     } else choose({ kind: "pick", value: v, label: monthList?.options.find((o) => o.value === v)?.label ?? v });
   };
-  const exactDay = value.kind === "range" && value.from && value.from === value.to ? value.from : "";
 
   return (
     <div className={cn("flex items-center", className)}>
@@ -114,6 +114,7 @@ export function DateRangeFilter({
           if (o) {
             setFrom(value.kind === "range" ? value.from : "");
             setTo(value.kind === "range" ? value.to : "");
+            setDay(value.kind === "range" && value.from && value.from === value.to ? value.from : "");
           }
         }}
       >
@@ -130,18 +131,24 @@ export function DateRangeFilter({
             <ChevronDown className={cn("ml-auto size-4 shrink-0 opacity-60", compact && "hidden md:block")} aria-hidden="true" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent align={compact ? "end" : "start"} className="w-[min(92vw,340px)] space-y-3 p-3">
+        <PopoverContent align={compact ? "end" : "start"} collisionPadding={8} className="max-h-[min(80svh,600px)] w-[min(calc(100vw-1rem),340px)] space-y-3 overflow-y-auto overscroll-contain p-3">
           {first === "day" ? (
             <div>
               <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{t("filter.exact_date")}</p>
-              <Input type="date" value={exactDay} onChange={(e) => (e.target.value ? choose({ kind: "range", from: e.target.value, to: e.target.value }) : undefined)} className="h-9" aria-label={t("filter.exact_date")} />
+              {/* Applied with the button: typing a date changes it digit by digit, and each change used to reload the page. */}
+              <div className="flex gap-2">
+                <Input type="date" value={day} onChange={(e) => setDay(e.target.value)} className="h-10 min-w-0 flex-1" aria-label={t("filter.exact_date")} />
+                <Button type="button" className="h-10 shrink-0" disabled={!/^\d{4}-\d{2}-\d{2}$/.test(day)} onClick={() => choose({ kind: "range", from: day, to: day })}>
+                  {t("filter.apply")}
+                </Button>
+              </div>
             </div>
           ) : null}
           {monthList && monthList.options.length ? (
             <div>
               <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{monthList.heading}</p>
               <Select value={shownMonth} onValueChange={chooseMonth}>
-                <SelectTrigger className="h-9 w-full" aria-label={monthList.heading}>
+                <SelectTrigger className="h-10 w-full" aria-label={monthList.heading}>
                   <SelectValue placeholder={t("filter.choose")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -173,7 +180,7 @@ export function DateRangeFilter({
             <div>
               <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{picks.heading}</p>
               <Select value={value.kind === "pick" ? value.value : ""} onValueChange={(v) => choose({ kind: "pick", value: v, label: picks.options.find((o) => o.value === v)?.label ?? v })}>
-                <SelectTrigger className="h-9 w-full" aria-label={picks.heading}>
+                <SelectTrigger className="h-10 w-full" aria-label={picks.heading}>
                   <SelectValue placeholder={t("filter.choose")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -188,17 +195,17 @@ export function DateRangeFilter({
           ) : null}
           <div>
             <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{t("filter.custom")}</p>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1 text-xs text-muted-foreground">
+            <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+              <label className="min-w-0 space-y-1 text-xs text-muted-foreground">
                 {t("common.from")}
-                <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className="h-9" />
+                <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className="h-10 w-full min-w-0" />
               </label>
-              <label className="space-y-1 text-xs text-muted-foreground">
+              <label className="min-w-0 space-y-1 text-xs text-muted-foreground">
                 {t("common.to")}
-                <Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="h-9" />
+                <Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="h-10 w-full min-w-0" />
               </label>
             </div>
-            <Button type="button" size="sm" className="mt-2 w-full" disabled={!from && !to} onClick={() => choose({ kind: "range", from, to })}>
+            <Button type="button" className="mt-2 h-10 w-full" disabled={(!from && !to) || (!!from && !!to && from > to)} onClick={() => choose({ kind: "range", from, to })}>
               {t("filter.apply")}
             </Button>
           </div>
@@ -220,7 +227,7 @@ function PresetButton({ on, onClick, children }: { on: boolean; onClick: () => v
       onClick={onClick}
       aria-pressed={on}
       className={cn(
-        "h-8 rounded-md border px-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        "min-h-9 rounded-md border px-2 py-1 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         on ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary/60 hover:bg-primary/5",
       )}
     >

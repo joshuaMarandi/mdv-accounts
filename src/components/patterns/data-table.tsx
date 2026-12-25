@@ -133,14 +133,17 @@ export function DataTable<T extends Record<string, unknown>>({
   const headerOptions = useHeaderDateOptions();
   const urlDate = useUrlDateValue(headerOptions.defaultPeriod, headerOptions.defaultMonth, headerOptions.defaultDay);
   const dateValue = inHeader ? urlDate : ownDate;
+  // Keyed on the from and to text, so the rows only change when the dates do (never a render loop).
+  const range = dateFilter && dateOf ? dateValueRange(dateValue) : null;
+  const rangeFrom = range?.from ?? "";
+  const rangeTo = range?.to ?? "";
   const rowsInRange = React.useMemo(() => {
-    const range = dateFilter && dateOf ? dateValueRange(dateValue) : null;
-    if (!range || !dateOf) return data;
+    if (!rangeFrom || !dateOf) return data;
     return data.filter((r) => {
       const d = dateOf(r);
-      return !!d && d >= range.from && d <= range.to;
+      return !!d && d >= rangeFrom && d <= rangeTo;
     });
-  }, [data, dateOf, dateValue, dateFilter]);
+  }, [data, dateOf, rangeFrom, rangeTo]);
 
   const allColumns = React.useMemo<ColumnDef<T, unknown>[]>(() => {
     if (!rowActions || rowActions.length === 0) return columns;

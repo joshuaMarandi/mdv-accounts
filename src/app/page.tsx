@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LandingStory } from "@/components/landing/landing-story";
+import { OWNER_NAME, SYSTEM_NAME } from "@/lib/branding";
 
 const APPS = [
   { name: "FMS", line: "Fleet subscriptions, invoiced on schedule" },
@@ -19,7 +20,10 @@ export default function LandingPage() {
           <Link href="/" className="flex items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG mark */}
             <img src="/brand/mdv-mark.svg" alt="" className="size-9 rounded-lg ring-1 ring-white/20" />
-            <span className="text-lg font-semibold">MDV Accounts</span>
+            <span className="leading-tight">
+              <span className="block text-lg font-semibold">{SYSTEM_NAME}</span>
+              <span className="block text-xs text-white/75">{OWNER_NAME}</span>
+            </span>
           </Link>
           <Button asChild className="h-10 bg-[#d98b1f] text-[#2a1b00] shadow-[0_3px_0_0_#8a5410] hover:bg-[#e69c33] active:translate-y-[3px] active:shadow-none">
             <Link href="/login">Sign in</Link>
@@ -42,13 +46,13 @@ export default function LandingPage() {
             </ul>
             <Button asChild size="lg" className="mt-10 h-12 bg-[#d98b1f] px-6 text-base text-[#2a1b00] shadow-[0_4px_0_0_#8a5410] hover:bg-[#e69c33] active:translate-y-[4px] active:shadow-none">
               <Link href="/login">
-                Sign in to MDV Accounts <ArrowRight />
+                Sign in to {SYSTEM_NAME} <ArrowRight />
               </Link>
             </Button>
           </div>
         </section>
       </main>
-      <footer className="border-t border-white/10 py-6 text-center text-sm text-white/60">MDV Company Limited · Dar es Salaam</footer>
+      <footer className="border-t border-white/10 py-6 text-center text-sm text-white/60">{OWNER_NAME} · Dar es Salaam</footer>
     </div>
   );
 }

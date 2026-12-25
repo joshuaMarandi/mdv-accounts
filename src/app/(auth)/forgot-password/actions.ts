@@ -19,11 +19,11 @@ export async function requestPasswordReset(email: string): Promise<{ ok: true }>
     const mail = brandedEmail({
       heading: "Set a new password",
       greeting: `Hello ${p?.full_name?.split(" ")[0] || "there"},`,
-      paragraphs: ["Someone asked to reset the password of your MDV Accounts account. Use the button to choose a new one. The link works once and expires within an hour."],
+      paragraphs: ["Someone asked to reset the password of your Accounts account. Use the button to choose a new one. The link works once and expires within an hour."],
       button: { label: "Choose a new password", url: authLink(await appUrl(), data.properties.hashed_token, "recovery") },
       note: "If you did not ask for this, ignore this email; your password stays as it is.",
     });
-    const sent = await sendMail({ to: address, subject: "Reset your MDV Accounts password", ...mail, noCc: true }); // a sign-in link: never copied to a shared mailbox
+    const sent = await sendMail({ to: address, subject: "Reset your Accounts password", ...mail, noCc: true }); // a sign-in link: never copied to a shared mailbox
     if (!sent.ok) console.error("[password reset] email failed:", sent.error);
   } catch (e) {
     console.error("[password reset]", (e as Error).message);

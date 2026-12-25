@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Check, Download, Mail, MoreHorizontal, Split, Undo2, X } from "lucide-react";
@@ -9,18 +10,21 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { allocatePayment, confirmPayment, rejectPayment, removeAllocation, sendReceipt } from "@/app/(app)/payments/actions";
 import { money } from "@/lib/sales";
 
 export function PaymentActions({
   payment,
-  customerEmail,
+  recipients,
+  customerId,
   canEdit,
   openInvoices,
   allocations,
 }: {
   payment: { id: string; status: string; unallocated: number; currency: string; receipt: string | null };
-  customerEmail: string | null;
+  recipients: { email: string; name: string | null }[];
+  customerId: string;
   canEdit: boolean;
   openInvoices: { id: string; number: string; due_date: string | null; balance: number }[];
   allocations: { id: string; amount: number; number: string }[];
@@ -30,6 +34,7 @@ export function PaymentActions({
   const [mode, setMode] = React.useState<null | "reject" | "receipt" | "allocate">(null);
   const [text, setText] = React.useState("");
   const [amounts, setAmounts] = React.useState<Record<string, string>>({});
+  const [picked, setPicked] = React.useState<string[]>(() => recipients.map((r) => r.email));
 
   async function run(p: Promise<{ ok: true } | { ok: false; error: string }>, done: string) {
     setBusy(true);
@@ -46,7 +51,7 @@ export function PaymentActions({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {payment.status === "pending" && canEdit ? (
         <>
-          <Button className="h-10" disabled={busy} onClick={() => run(confirmPayment(payment.id, customerEmail ? [customerEmail] : []), "Confirmed; receipt numbered")}>
+          <Button className="h-10" disabled={busy} onClick={() => run(confirmPayment(payment.id, recipients.length > 0), "Confirmed; receipt numbered")}>
             <Check /> Confirm (seen in the bank)
           </Button>
           <Button variant="outline" className="h-10" onClick={() => setMode("reject")}>
@@ -76,7 +81,7 @@ export function PaymentActions({
           {payment.status === "confirmed" ? (
             <DropdownMenuItem
               onSelect={() => {
-                setText(customerEmail ?? "");
+                setPicked(recipients.map((r) => r.email));
                 setMode("receipt");
               }}
             >
@@ -118,18 +123,34 @@ export function PaymentActions({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Email the receipt</DialogTitle>
-            <DialogDescription>The receipt goes as a PDF.</DialogDescription>
+            <DialogDescription>The receipt goes as a PDF to the contacts set to get payment receipts.</DialogDescription>
           </DialogHeader>
-          <Field>
-            <FieldLabel htmlFor="to">To (separate several with commas)</FieldLabel>
-            <Input id="to" value={text} onChange={(e) => setText(e.target.value)} />
-          </Field>
+          {recipients.length ? (
+            <div className="space-y-2">
+              {recipients.map((r) => (
+                <label key={r.email} className="flex min-h-10 items-center gap-3 rounded-md border px-3 text-sm">
+                  <Checkbox checked={picked.includes(r.email)} onCheckedChange={(c) => setPicked((x) => (c === true ? [...x, r.email] : x.filter((e) => e !== r.email)))} />
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{r.name || r.email}</span>
+                    {r.name ? <span className="block truncate text-xs text-muted-foreground">{r.email}</span> : null}
+                  </span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No contact is set to get payment receipts.{" "}
+              <Link className="text-primary hover:underline" href={`/customers/${customerId}?contacts=1`}>
+                Open the contacts
+              </Link>
+            </p>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setMode(null)}>
               Cancel
             </Button>
-            <Button disabled={busy || !text.trim()} onClick={() => run(sendReceipt(payment.id, text.split(/[,;\s]+/)), "Receipt on its way")}>
-              <Mail /> Send
+            <Button disabled={busy || !picked.length} onClick={() => run(sendReceipt(payment.id, picked), "Receipt on its way")}>
+              <Mail /> {busy ? "Sending..." : "Send"}
             </Button>
           </DialogFooter>
         </DialogContent>

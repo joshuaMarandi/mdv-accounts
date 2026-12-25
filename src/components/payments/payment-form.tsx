@@ -96,7 +96,7 @@ export function PaymentForm({ customers, accounts, projects, presetCustomer, pre
       { customer_id: customerId, project_id: p.project_id || null, payment_date: p.payment_date, amount, currency: p.currency, fx_rate: Number(p.fx_rate) || 1, method: p.method, reference: p.reference, account_id: p.account_id || null, notes: p.notes },
       allocations,
       confirm,
-      confirm && receipt && customer?.email ? [customer.email] : [],
+      confirm && receipt,
       form,
     );
     setBusy(false);
@@ -267,10 +267,10 @@ export function PaymentForm({ customers, accounts, projects, presetCustomer, pre
         </label>
         {confirm ? (
           <label className="flex items-start gap-3 text-sm">
-            <Checkbox className="mt-0.5" checked={receipt && !!customer?.email} disabled={!customer?.email} onCheckedChange={(c) => setReceipt(c === true)} />
+            <Checkbox className="mt-0.5" checked={receipt} onCheckedChange={(c) => setReceipt(c === true)} />
             <span>
-              <span className="font-medium">Email the receipt{customer?.email ? ` to ${customer.email}` : ""}</span>
-              {!customer?.email ? <FieldDescription>The customer has no email.</FieldDescription> : null}
+              <span className="font-medium">Email the receipt</span>
+              <FieldDescription>It goes to the customer&apos;s contacts set to get payment receipts.</FieldDescription>
             </span>
           </label>
         ) : null}

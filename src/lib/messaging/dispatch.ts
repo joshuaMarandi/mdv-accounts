@@ -90,7 +90,7 @@ export async function dispatchOutbox(limit = 25): Promise<{ sent: number; failed
         const projectId = row.document_id ? ((await admin.from("documents").select("project_id").eq("id", row.document_id).maybeSingle()).data as { project_id: string } | null)?.project_id ?? null : null;
         const res = await sendMail({
           to: row.recipient,
-          subject: sys?.subject ?? row.subject ?? "MDV Accounts",
+          subject: sys?.subject ?? row.subject ?? "Accounts",
           html: sys?.html ?? String(row.data.html ?? row.body_text ?? ""),
           text: sys?.text ?? row.body_text ?? "",
           attachments: attachment ? [attachment] : undefined,

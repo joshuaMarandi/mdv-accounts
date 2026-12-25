@@ -1,18 +1,20 @@
 import QRCode from "qrcode";
 import type { DocData } from "@/lib/pdf/documents";
-import { KINDS, money, slugFor } from "@/lib/sales";
-import { documentTotals, totalLines } from "@/lib/totals";
-import { formatDate } from "@/lib/utils";
+import { KINDS, slugFor } from "@/lib/sales";
+import { cardNumber, documentTotals, totalLines } from "@/lib/totals";
+import { amountInWords, documentStamp, printedTerms, qrCaption, STAMP_COLOR } from "@/lib/document-text";
+import { formatDate, todayISO } from "@/lib/utils";
 
 const nf2 = (v: number) => Number(v).toLocaleString("en-TZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const qtyUnit = (q: number, unit: string | null | undefined) => `${Number(q).toLocaleString("en-TZ", { maximumFractionDigits: 3 })}${unit && unit !== "item" ? ` ${unit}` : ""}`;
+const qty = (q: number) => Number(q).toLocaleString("en-TZ", { maximumFractionDigits: 3 });
 
 /**
  * The document as printed, on screen: letterhead with the logo, bill-to and the details (label next to
- * value), lines (Desc, Qty, Price, Amount), the total card, terms and conditions, then the QR code
- * bottom left and the signature bottom right. No status seal on the paper copy.
+ * value), lines (Description, Qty, Unit, Price, Amount), the total card with the amount in words, the status
+ * stamp under it, terms and conditions, then the QR code (with its caption) bottom left and the director's
+ * signature bottom right.
  */
-export async function DocumentPreview({ data }: { data: DocData; today?: string }) {
+export async function DocumentPreview({ data, today = todayISO() }: { data: DocData; today?: string }) {
   const d = data.document;
   const kind = KINDS[slugFor(d.type)];
   const cur = d.currency;
@@ -20,7 +22,9 @@ export async function DocumentPreview({ data }: { data: DocData; today?: string 
   const c = data.company;
   const rev = Number(d.revision ?? 1);
   const legacy = d.vat_rate === null || d.vat_rate === undefined;
-  const qr = data.publicUrl ? await QRCode.toDataURL(data.publicUrl, { margin: 0, width: 200, color: { dark: "#0f3d34", light: "#ffffff" } }) : null;
+  const qr = data.publicUrl ? await QRCode.toDataURL(`${data.publicUrl}?via=qr`, { margin: 0, width: 200, color: { dark: "#0f3d34", light: "#ffffff" } }) : null;
+  const stamp = isDN ? null : documentStamp(d, today);
+  const terms = printedTerms(d);
   const facts = [
     ["Number", `${d.number ?? "Draft"}${rev > 1 ? ` (Rev ${rev})` : ""}`],
     ["Date", formatDate(d.issue_date)],
@@ -74,11 +78,12 @@ export async function DocumentPreview({ data }: { data: DocData; today?: string 
           <table className="w-full min-w-[480px] text-sm">
             <thead className="head-keep">
               <tr className="bg-[#0f3d34] text-left text-xs text-white">
-                <th className="px-2 py-2 font-bold">Desc</th>
+                <th className="px-2 py-2 font-bold">Description</th>
                 <th className="px-2 py-2 text-right font-bold">Qty</th>
+                <th className="px-2 py-2 font-bold">Unit</th>
                 {!isDN ? (
                   <>
-                    <th className="px-2 py-2 text-right font-bold">Price</th>
+                    <th className="px-2 py-2 text-right font-bold">Price ({cur})</th>
                     <th className="px-2 py-2 text-right font-bold">Amount ({cur})</th>
                   </>
                 ) : null}
@@ -88,7 +93,8 @@ export async function DocumentPreview({ data }: { data: DocData; today?: string 
               {data.lines.map((l, i) => (
                 <tr key={i} className="odd:bg-white even:bg-[#f4f3ee]">
                   <td className="px-2 py-2 align-top">{l.description}</td>
-                  <td className="px-2 py-2 text-right align-top whitespace-nowrap tabular-nums">{qtyUnit(l.quantity, l.unit)}</td>
+                  <td className="px-2 py-2 text-right align-top whitespace-nowrap tabular-nums">{qty(l.quantity)}</td>
+                  <td className="px-2 py-2 align-top whitespace-nowrap">{l.unit || "-"}</td>
                   {!isDN ? (
                     <>
                       <td className="px-2 py-2 text-right align-top tabular-nums">{nf2(l.unit_price)}</td>
@@ -102,35 +108,58 @@ export async function DocumentPreview({ data }: { data: DocData; today?: string 
         </div>
 
         {!isDN ? (
-          <dl className="mt-4 ml-auto grid w-full max-w-sm grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded-lg bg-[#f4f3ee] p-4 text-sm">
-            {totalLines(t).map((l) => (
-              <div key={l.label} className="contents">
-                <dt className={l.strong ? "font-bold text-[#0f3d34]" : undefined}>{l.label}</dt>
-                <dd className={l.strong ? "text-right font-bold text-[#0f3d34] tabular-nums" : "text-right tabular-nums"}>
-                  {l.minus && l.value ? "- " : ""}
-                  {money(l.value, cur)}
-                </dd>
+          <div className="mt-4 ml-auto w-full max-w-sm">
+            <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded-lg bg-[#f4f3ee] p-4 text-sm">
+              {totalLines(t, cur).map((l) => (
+                <div key={l.label} className="contents">
+                  <dt className={l.strong ? "font-bold text-[#0f3d34]" : undefined}>{l.label}</dt>
+                  <dd className={l.strong ? "text-right font-bold text-[#0f3d34] tabular-nums" : "text-right tabular-nums"}>
+                    {l.minus && l.value ? "- " : ""}
+                    {cardNumber(l.value)}
+                  </dd>
+                </div>
+              ))}
+              {d.type === "invoice" && (Number(d.paid_total) > 0 || Number(d.credited_total) > 0) ? (
+                <>
+                  {Number(d.paid_total) > 0 ? (
+                    <>
+                      <dt>Paid ({cur})</dt>
+                      <dd className="text-right tabular-nums">- {cardNumber(d.paid_total)}</dd>
+                    </>
+                  ) : null}
+                  {Number(d.credited_total) > 0 ? (
+                    <>
+                      <dt>Credited ({cur})</dt>
+                      <dd className="text-right tabular-nums">- {cardNumber(d.credited_total)}</dd>
+                    </>
+                  ) : null}
+                  <dt className="font-bold text-[#0f3d34]">Balance due ({cur})</dt>
+                  <dd className="text-right font-bold text-[#0f3d34] tabular-nums">{cardNumber(d.balance)}</dd>
+                </>
+              ) : null}
+              <div className="col-span-2 mt-1 border-t border-[#dddcd4] pt-2">
+                <dt className="text-[11px] text-[#55625e]">Total in words</dt>
+                <dd className="font-semibold">{amountInWords(t.grand, cur)}</dd>
               </div>
-            ))}
-            {d.type === "invoice" && (Number(d.paid_total) > 0 || Number(d.credited_total) > 0) ? (
-              <>
-                {Number(d.paid_total) > 0 ? (
-                  <>
-                    <dt>Paid</dt>
-                    <dd className="text-right tabular-nums">- {money(d.paid_total, cur)}</dd>
-                  </>
-                ) : null}
-                {Number(d.credited_total) > 0 ? (
-                  <>
-                    <dt>Credited</dt>
-                    <dd className="text-right tabular-nums">- {money(d.credited_total, cur)}</dd>
-                  </>
-                ) : null}
-                <dt className="font-bold text-[#0f3d34]">Balance due</dt>
-                <dd className="text-right font-bold text-[#0f3d34] tabular-nums">{money(d.balance, cur)}</dd>
-              </>
+            </dl>
+            {stamp ? (
+              <div className="mt-3 flex flex-col items-end text-right">
+                <span
+                  className="inline-block rounded-md border-[3px] p-[3px] font-black tracking-widest uppercase"
+                  style={{ borderColor: STAMP_COLOR[stamp.tone], color: STAMP_COLOR[stamp.tone], printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
+                >
+                  <span className="block rounded-sm border px-4 py-1 text-lg" style={{ borderColor: STAMP_COLOR[stamp.tone] }}>
+                    {stamp.word}
+                  </span>
+                </span>
+                {stamp.lines.map((line) => (
+                  <p key={line} className="mt-1.5 max-w-sm text-xs text-[#17211e]">
+                    {line}
+                  </p>
+                ))}
+              </div>
             ) : null}
-          </dl>
+          </div>
         ) : d.delivered_to ? (
           <p className="mt-4 text-sm">
             Received by <strong>{d.delivered_to}</strong>
@@ -145,44 +174,37 @@ export async function DocumentPreview({ data }: { data: DocData; today?: string 
               <p className="whitespace-pre-line">{c.payment_details}</p>
             </section>
           ) : null}
-          {d.terms ? (
+          {terms ? (
             <section>
               <p className="text-xs font-semibold tracking-wide text-[#0f5c4d] uppercase">Terms and conditions</p>
-              <p className="whitespace-pre-line">{d.terms}</p>
+              <p className="whitespace-pre-line">{terms}</p>
             </section>
           ) : null}
           {d.status === "void" ? <p className="font-semibold text-[#8a1c12]">This document is void{d.void_reason ? `: ${d.void_reason}` : "."}</p> : null}
         </div>
 
         <footer className="mt-10 flex items-end justify-between gap-6">
-          <div className="flex items-end gap-3">
+          <div>
             {qr ? (
-              <>
+              <figure className="w-28">
                 {/* eslint-disable-next-line @next/next/no-img-element -- QR code made on the server */}
-                <img src={qr} alt="QR code to view and download this document" className="size-24" />
-                <p className="text-[10px] leading-tight text-[#55625e]">
-                  Scan to view and
-                  <br />
-                  download this document
-                </p>
-              </>
+                <img src={qr} alt={`QR code to view or download this ${kind.label.toLowerCase()}`} className="size-24" />
+                <figcaption className="mt-1 text-[10px] leading-tight text-[#55625e]">{qrCaption(kind.label)}</figcaption>
+              </figure>
             ) : null}
           </div>
           <div className="w-60">
             <div className="flex h-14 items-end">
               {data.signer?.signature && !isDN ? (
-                // eslint-disable-next-line @next/next/no-img-element -- the signer's saved signature
-                <img src={data.signer.signature} alt={`Signature of ${data.signer.name ?? "the signer"}`} className="max-h-14 max-w-full object-contain" />
+                // eslint-disable-next-line @next/next/no-img-element -- the director's saved signature
+                <img src={data.signer.signature} alt={`Signature of ${data.signer.name ?? "the director"}`} className="max-h-14 max-w-full object-contain" />
               ) : null}
             </div>
             <div className="border-t border-[#55625e] pt-1 text-xs text-[#55625e]">
               {isDN ? (
                 "Received by (name and signature)"
               ) : data.signer?.name ? (
-                <>
-                  <p className="font-semibold text-[#17211e]">{data.signer.name}</p>
-                  <p>{[data.signer.job_title, data.signer.signed_at ? `Signed ${formatDate(data.signer.signed_at)}` : ""].filter(Boolean).join(" · ") || "Authorised signature"}</p>
-                </>
+                <p className="font-semibold text-[#17211e]">{data.signer.name}</p>
               ) : (
                 "Authorised signature"
               )}

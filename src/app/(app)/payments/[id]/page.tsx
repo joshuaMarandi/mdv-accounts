@@ -22,12 +22,13 @@ export default async function PaymentPage({ params }: PageProps<"/payments/[id]"
   const { data } = await supabase.from("payments").select("*, customer:customers(name, email), project:projects(code, name), account:money_accounts(name)").eq("id", id).maybeSingle();
   if (!data) notFound();
   const p = data as unknown as Pay;
-  const [{ data: allocs }, { data: open }, { data: files }] = await Promise.all([
+  const [{ data: allocs }, { data: open }, { data: files }, { data: recips }] = await Promise.all([
     supabase.from("allocations").select("id, amount, created_at, invoice:documents!allocations_invoice_id_fkey(id, number, total, balance, status)").eq("payment_id", id).is("deleted_at", null),
     p.status !== "rejected" && Number(p.unallocated) > 0
       ? supabase.from("documents").select("id, number, due_date, balance").eq("customer_id", p.customer_id).eq("type", "invoice").eq("currency", p.currency).in("status", ["sent", "partly_paid"]).is("deleted_at", null).order("due_date")
       : Promise.resolve({ data: [] }),
     supabase.from("attachments").select("id, file_name, mime_type, size_bytes, created_at").eq("table_name", "payments").eq("row_id", id).is("deleted_at", null).order("created_at"),
+    supabase.rpc("customer_recipients", { p_customer: p.customer_id, p_kind: "receipt" }),
   ]);
   const proofs = (files ?? []) as { id: string; file_name: string; mime_type: string | null; size_bytes: number | null; created_at: string }[];
   const m = statusMeta(p.status);
@@ -40,7 +41,8 @@ export default async function PaymentPage({ params }: PageProps<"/payments/[id]"
         actions={
           <PaymentActions
             payment={{ id, status: p.status, unallocated: Number(p.unallocated), currency: p.currency, receipt: p.receipt_number }}
-            customerEmail={p.customer?.email ?? null}
+            recipients={(recips ?? []) as { email: string; name: string | null }[]}
+            customerId={p.customer_id}
             canEdit={canEdit}
             openInvoices={(open ?? []) as { id: string; number: string; due_date: string | null; balance: number }[]}
             allocations={((allocs ?? []) as unknown as { id: string; amount: number; invoice: { id: string; number: string | null } | null }[]).map((a) => ({ id: a.id, amount: a.amount, number: a.invoice?.number ?? "" }))}

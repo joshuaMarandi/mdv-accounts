@@ -4,18 +4,21 @@ import { requirePermission } from "@/lib/auth/session";
 import { CompanyForm } from "./company-form";
 import { LogoField } from "./logo-field";
 import { DocumentSettingsForm, type DocSettings } from "./document-settings";
+import { DirectorSignature } from "./director-signature";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function CompanyPage() {
   const session = await requirePermission("settings.company", "view");
   const c = session.company!;
-  const { data: raw } = await (await createClient()).rpc("company_settings");
+  const supabase = await createClient();
+  const [{ data: raw }, { data: director }] = await Promise.all([supabase.rpc("company_settings"), supabase.from("company_director").select("name, signature_image").eq("company_id", c.id).maybeSingle()]);
+  const dir = director as { name: string | null; signature_image: string | null } | null;
   const st = (raw ?? {}) as Partial<DocSettings> & { terms?: Partial<DocSettings["terms"]>; prefixes?: Partial<DocSettings["prefixes"]> };
   const docSettings: DocSettings = {
     payment_details: st.payment_details ?? "",
     terms: { quotation: "", invoice: "", delivery_note: "", credit_note: "", ...(st.terms ?? {}) },
     prefixes: { quotation: "QT", invoice: "INV", delivery_note: "DN", credit_note: "CN", receipt: "RC", ...(st.prefixes ?? {}) },
-    quotation_valid_days: Number(st.quotation_valid_days ?? 30),
+    quotation_valid_days: Number(st.quotation_valid_days ?? 7),
     expense_approval_limit: Number(st.expense_approval_limit ?? 1000000),
   };
   return (
@@ -28,6 +31,15 @@ export default async function CompanyPage() {
         </CardHeader>
         <CardContent>
           <LogoField companyId={c.id} logoUrl={c.logo_url} canEdit={session.can("settings.company", "edit")} />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Director&apos;s signature</CardTitle>
+          <CardDescription>The only signature on documents. Every quotation, proforma invoice and invoice uses it automatically.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <DirectorSignature initialName={dir?.name ?? ""} initialImage={dir?.signature_image ?? null} canEdit={session.can("settings.company", "edit")} />
         </CardContent>
       </Card>
       <Card>

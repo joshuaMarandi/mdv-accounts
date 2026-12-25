@@ -10,9 +10,9 @@ const dmSans = DM_Sans({ variable: "--font-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "MDV Accounts", template: "%s | MDV Accounts" },
+  title: { default: "Accounts", template: "%s | Accounts" },
   description: "Quotations, invoices, delivery notes, payments and project funds for every MDV business, connected to every MDV app.",
-  applicationName: "MDV Accounts",
+  applicationName: "Accounts",
   icons: { icon: [{ url: "/brand/mdv-mark.svg", type: "image/svg+xml" }] },
 };
 

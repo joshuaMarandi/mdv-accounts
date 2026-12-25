@@ -28,17 +28,26 @@ function sendSoon() {
   });
 }
 
-/** Emails the receipt of a confirmed payment (with the PDF) to the addresses given. */
-async function queueReceipt(paymentId: string, emails: string[]): Promise<ActionResult<number>> {
+/**
+ * Emails the receipt of a confirmed payment (with the PDF) to the customer's contacts set to get
+ * payment receipts. Given addresses are kept only when they are among those contacts; with none
+ * given, every such contact gets it.
+ */
+async function queueReceipt(paymentId: string, emails?: string[]): Promise<ActionResult<number>> {
   const supabase = await createClient();
-  const { data: p } = await supabase.from("payments").select("receipt_number, amount, currency, payment_date, status, customer:customers(name, language), company_id").eq("id", paymentId).maybeSingle();
-  const pay = p as unknown as { receipt_number: string | null; amount: number; currency: string; payment_date: string; status: string; customer: { name: string; language: string } | null } | null;
+  const { data: p } = await supabase.from("payments").select("customer_id, receipt_number, amount, currency, payment_date, status, customer:customers(name, language), company_id").eq("id", paymentId).maybeSingle();
+  const pay = p as unknown as { customer_id: string; receipt_number: string | null; amount: number; currency: string; payment_date: string; status: string; customer: { name: string; language: string } | null } | null;
   if (!pay || pay.status !== "confirmed" || !pay.receipt_number) return { ok: false, error: "Only a confirmed payment has a receipt." };
+  const allowed = await rpc<{ email: string }[]>("customer_recipients", { p_customer: pay.customer_id, p_kind: "receipt" });
+  if (!allowed.ok) return allowed;
+  const ok = new Set((allowed.data ?? []).map((r) => r.email.trim().toLowerCase()));
+  const wanted = emails ? emails.map((e) => e.trim().toLowerCase()).filter((e) => ok.has(e)) : [...ok];
+  if (!wanted.length) return { ok: false, error: "No contact of this customer is set to get payment receipts. Set it in the customer's contacts." };
   const { data: co } = await supabase.from("companies").select("name, legal_name").maybeSingle();
   const company = (co as { name: string; legal_name: string | null } | null)?.legal_name || (co as { name: string } | null)?.name || "MDV";
   const msg = receiptMessage({ lang: (pay.customer?.language as "en" | "sw") ?? "en", receipt: pay.receipt_number, customerName: pay.customer?.name ?? "", company, amount: Number(pay.amount), currency: pay.currency, date: pay.payment_date });
   let n = 0;
-  for (const email of [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))]) {
+  for (const email of [...new Set(wanted)]) {
     const r = await rpc("queue_message", { p_document: null, p_channel: "email", p_recipient: email, p_template: "receipt", p_subject: msg.subject, p_body: msg.text, p_data: { html: msg.html }, p_payment: paymentId });
     if (!r.ok) return r;
     n++;
@@ -53,7 +62,7 @@ async function queueReceipt(paymentId: string, emails: string[]): Promise<Action
  * that depends on it on its own: invoice paid amount, balance and status (Partially paid, Fully paid),
  * the project's income and funds, the customer's balance and the reports.
  */
-export async function recordPayment(p: PaymentInput, allocations: { invoice_id: string; amount: number }[] | null, confirm: boolean, receiptTo: string[], proof: FormData): Promise<ActionResult<{ id: string; warning?: string }>> {
+export async function recordPayment(p: PaymentInput, allocations: { invoice_id: string; amount: number }[] | null, confirm: boolean, sendReceipt: boolean, proof: FormData): Promise<ActionResult<{ id: string; warning?: string }>> {
   const session = await getSession();
   if (!session?.company || !session.can("payments.received", "create")) return { ok: false, error: "You do not have permission to do that." };
   const file = checkProof(proof.get("proof"));
@@ -65,18 +74,21 @@ export async function recordPayment(p: PaymentInput, allocations: { invoice_id: 
     refresh(res.data);
     return { ok: true, data: { id: res.data, warning: `The payment is recorded, but the proof could not be stored (${stored.error}). Add it on the payment.` } };
   }
-  if (confirm && receiptTo.length) {
-    const q = await queueReceipt(res.data, receiptTo);
-    if (!q.ok) return { ok: false, error: `The payment is recorded, but the receipt was not sent: ${q.error}` };
+  if (confirm && sendReceipt) {
+    const q = await queueReceipt(res.data);
+    if (!q.ok) {
+      refresh(res.data);
+      return { ok: true, data: { id: res.data, warning: `The payment is recorded, but the receipt was not sent: ${q.error}` } };
+    }
   }
   refresh(res.data);
   return { ok: true, data: { id: res.data } };
 }
 
-export async function confirmPayment(id: string, receiptTo: string[]): Promise<ActionResult<{ receipt: string }>> {
+export async function confirmPayment(id: string, sendReceipt: boolean): Promise<ActionResult<{ receipt: string }>> {
   const res = await rpc<{ receipt_number: string }>("confirm_payment", { p_id: id });
   if (!res.ok) return res;
-  if (receiptTo.length) await queueReceipt(id, receiptTo);
+  if (sendReceipt) await queueReceipt(id);
   refresh(id);
   return { ok: true, data: { receipt: res.data.receipt_number } };
 }

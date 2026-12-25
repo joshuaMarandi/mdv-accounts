@@ -8,6 +8,7 @@ import { getSession } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logoPath } from "@/lib/logo";
 import { logoUrlFor } from "@/lib/branding";
+import { rpc } from "@/lib/rpc";
 
 const schema = z.object({
   name: z.string().trim().min(1, "Enter the name"),
@@ -61,7 +62,7 @@ const docSchema = z.object({
   payment_details: z.string().max(2000),
   terms: z.object({ quotation: z.string().max(2000), invoice: z.string().max(2000), delivery_note: z.string().max(2000), credit_note: z.string().max(2000) }),
   prefixes: z.object({ quotation: z.string().regex(/^[A-Z0-9]{1,6}$/, "Prefixes: 1 to 6 capital letters or digits"), invoice: z.string().regex(/^[A-Z0-9]{1,6}$/), delivery_note: z.string().regex(/^[A-Z0-9]{1,6}$/), credit_note: z.string().regex(/^[A-Z0-9]{1,6}$/), receipt: z.string().regex(/^[A-Z0-9]{1,6}$/) }),
-  quotation_valid_days: z.number().int().min(1).max(365),
+  quotation_valid_days: z.number().transform(() => 7),
   expense_approval_limit: z.number().min(0),
 });
 
@@ -111,5 +112,23 @@ export async function removeLogo(id: string): Promise<ActionResult> {
   const { error } = await supabase.from("companies").update({ logo_url: null }).eq("id", id);
   if (error) return friendly(error);
   revalidatePath("/", "layout");
+  return { ok: true, data: null };
+}
+
+const SIGNATURE = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
+
+/**
+ * The director's signature (drawn or uploaded, a PNG) and name. It is the only signature on documents:
+ * every quotation, proforma invoice and invoice pulls it from here.
+ */
+export async function saveDirectorSignature(name: string, image: string | null): Promise<ActionResult> {
+  if (image !== null) {
+    if (!SIGNATURE.test(image)) return { ok: false, error: "The signature must be a PNG image." };
+    if (image.length > 400_000) return { ok: false, error: "The signature image is too large. Draw it again or use a smaller picture." };
+  }
+  const res = await rpc("set_director_signature", { p_name: name.trim() || null, p_image: image });
+  if (!res.ok) return res;
+  revalidatePath("/settings/company");
+  revalidatePath("/sales", "layout");
   return { ok: true, data: null };
 }

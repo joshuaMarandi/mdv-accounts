@@ -19,7 +19,7 @@ const STATUS: Record<string, { label: string; tone: ChipTone }> = {
   draft: { label: "Draft", tone: "neutral" },
   sent: { label: "Sent", tone: "info" },
   accepted: { label: "Accepted", tone: "success" },
-  declined: { label: "Declined", tone: "danger" },
+  declined: { label: "Rejected", tone: "danger" },
   cancelled: { label: "Cancelled", tone: "neutral" },
   expired: { label: "Expired", tone: "warning" },
   partly_paid: { label: "Partly paid", tone: "warning" },

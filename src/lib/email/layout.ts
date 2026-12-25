@@ -24,7 +24,8 @@ export function brandedEmail({
   button,
   buttons,
   note,
-  brand = "MDV Accounts",
+  details,
+  brand = "MDV Vehicle Fleet Limited",
 }: {
   heading: string;
   greeting: string;
@@ -32,11 +33,20 @@ export function brandedEmail({
   button?: { label: string; url: string };
   buttons?: EmailButton[];
   note?: string;
+  /** A small block of facts after the opening lines, one per line ("Quotation amount", "TZS 7,000,000"). */
+  details?: [string, string][];
   /** The company name shown in the header. */
   brand?: string;
 }) {
   const all: EmailButton[] = [...(button ? [{ ...button, tone: "primary" as const }] : []), ...(buttons ?? [])];
-  const body = paragraphs.map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:22px;color:#17211e">${esc(p)}</p>`).join("");
+  const para = (p: string) => `<p style="margin:0 0 14px;font-size:15px;line-height:22px;color:#17211e">${esc(p)}</p>`;
+  const facts = details?.length
+    ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 16px;background:#f4f3ee;border-radius:10px;width:100%"><tr><td style="padding:12px 16px">${details
+        .map(([k, v]) => `<p style="margin:0 0 4px;font-size:15px;line-height:22px;color:#17211e"><span style="color:#55625e">${esc(k)}:</span> <strong>${esc(v)}</strong></p>`)
+        .join("")}</td></tr></table>`
+    : "";
+  // The first paragraph, then the details block, then the rest.
+  const body = paragraphs.length ? `${para(paragraphs[0]!)}${facts}${paragraphs.slice(1).map(para).join("")}` : facts;
   const cta = all.length
     ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:8px 0 18px"><tr>${all
         .map((b) => {
@@ -56,8 +66,18 @@ export function brandedEmail({
 ${body}${cta}
 ${note ? `<p style="margin:0;font-size:12px;line-height:18px;color:#55625e">${esc(note)}</p>` : ""}
 </td></tr></table>
-<p style="margin:14px 0 0;font-size:12px;color:#969e9b">MDV Company Limited, Dar es Salaam</p>
+<p style="margin:14px 0 0;font-size:12px;color:#969e9b">MDV Vehicle Fleet Limited, Dar es Salaam</p>
 </td></tr></table></body></html>`;
-  const text = [heading, "", greeting, "", ...paragraphs, ...all.flatMap((b) => ["", `${b.label}: ${b.url}`]), ...(note ? ["", note] : [])].join("\n");
+  const text = [
+    heading,
+    "",
+    greeting,
+    "",
+    ...paragraphs.slice(0, 1),
+    ...(details?.length ? ["", ...details.map(([k, v]) => `${k}: ${v}`), ""] : []),
+    ...paragraphs.slice(1),
+    ...all.flatMap((b) => ["", `${b.label}: ${b.url}`]),
+    ...(note ? ["", note] : []),
+  ].join("\n");
   return { html, text };
 }

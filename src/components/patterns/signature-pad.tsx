@@ -8,10 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConfirmDialog } from "@/components/patterns/confirm-dialog";
 import { imageFileToPngDataUrl } from "@/lib/image";
-import { saveSignature } from "./actions";
+import type { ActionResult } from "@/lib/actions";
 
-/** The user's signature: draw it or upload a picture. It goes on documents when they sign (send) or approve them. */
-export function SignatureSettings({ initial }: { initial: string | null }) {
+/** A signature: draw it on the canvas or upload a picture; saved as a PNG through `onSave`. */
+export function SignaturePad({ initial, onSave, removeDescription }: { initial: string | null; onSave: (image: string | null) => Promise<ActionResult>; removeDescription: string }) {
   const router = useRouter();
   const [current, setCurrent] = React.useState(initial);
   const [busy, setBusy] = React.useState(false);
@@ -43,7 +43,7 @@ export function SignatureSettings({ initial }: { initial: string | null }) {
 
   async function save(image: string | null, done: string) {
     setBusy(true);
-    const res = await saveSignature(image);
+    const res = await onSave(image);
     setBusy(false);
     if (!res.ok) {
       toast.error(res.error);
@@ -62,15 +62,15 @@ export function SignatureSettings({ initial }: { initial: string | null }) {
         <div className="flex h-28 items-center justify-center rounded-lg border border-dashed bg-white p-2">
           {current ? (
             // eslint-disable-next-line @next/next/no-img-element -- the user's saved signature
-            <img src={current} alt="Your signature" className="max-h-full max-w-full object-contain" />
+            <img src={current} alt="Saved signature" className="max-h-full max-w-full object-contain" />
           ) : (
             <span className="text-xs text-muted-foreground">No signature yet</span>
           )}
         </div>
         {current ? (
           <ConfirmDialog
-            title="Remove your signature?"
-            description="Documents you sign afterwards show your name without a signature."
+            title="Remove the signature?"
+            description={removeDescription}
             confirmLabel="Remove signature"
             destructive
             trigger={
@@ -92,7 +92,7 @@ export function SignatureSettings({ initial }: { initial: string | null }) {
             ref={canvas}
             width={600}
             height={200}
-            aria-label="Draw your signature"
+            aria-label="Draw the signature"
             className="h-40 w-full max-w-xl touch-none rounded-lg border bg-white"
             onPointerDown={(e) => {
               const g = ctx();
@@ -129,7 +129,7 @@ export function SignatureSettings({ initial }: { initial: string | null }) {
           </div>
         </TabsContent>
         <TabsContent value="upload" className="space-y-2">
-          <p className="text-sm text-muted-foreground">A photo or scan of your signature on white paper (PNG or JPG).</p>
+          <p className="text-sm text-muted-foreground">A photo or scan of the signature on white paper (PNG or JPG).</p>
           <input
             ref={file}
             type="file"

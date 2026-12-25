@@ -3,7 +3,8 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import QRCode from "qrcode";
 import { KINDS, METHODS, money, slugFor } from "@/lib/sales";
-import { documentTotals, totalLines } from "@/lib/totals";
+import { cardNumber, documentTotals, totalLines } from "@/lib/totals";
+import { amountInWords, documentStamp, printedTerms, qrCaption, STAMP_COLOR } from "@/lib/document-text";
 import { companyLogoDataUrl } from "@/lib/logo";
 import { embedDmSans } from "@/lib/pdf/fonts";
 
@@ -22,10 +23,10 @@ export type DocData = {
     id: string; type: string; number: string | null; status: string; issue_date: string; due_date: string | null; valid_until: string | null; currency: string;
     reference: string | null; subject: string | null; notes: string | null; terms: string | null; subtotal: number; discount_total: number; vat_total: number; total: number;
     paid_total: number; credited_total: number; balance: number; delivered_to: string | null; delivered_at: string | null; void_reason: string | null; prices_include_vat: boolean;
-    discount_pct?: number | null; vat_rate?: number | null; revision?: number | null; response_reason?: string | null; responded_at?: string | null;
+    discount_pct?: number | null; vat_rate?: number | null; revision?: number | null; response_reason?: string | null; responded_at?: string | null; responded_by?: string | null;
   };
   lines: { description: string; quantity: number; unit: string; unit_price: number; discount_pct: number; vat_rate: number; line_net: number; line_vat: number; line_total: number }[];
-  /** Who signed (sent) or approved it, with their saved signature (a PNG data URL). */
+  /** The director's signature from the company settings (a PNG data URL) and name. No title is printed. */
   signer?: { name: string | null; job_title: string | null; signature: string | null; signed_at: string | null } | null;
   publicUrl?: string | null;
 };
@@ -45,8 +46,7 @@ const dmy = (iso: string | null | undefined) => {
 };
 const num = (v: number, digits = 2) => new Intl.NumberFormat("en-TZ", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(v ?? 0));
 const qty = (v: number) => new Intl.NumberFormat("en-TZ", { maximumFractionDigits: 3 }).format(Number(v ?? 0));
-/** "4 Drivers", "10 Pcs"; a plain "item" shows just the number. */
-const qtyUnit = (q: number, unit: string | null | undefined) => (unit && unit !== "item" ? `${qty(q)} ${unit}` : qty(q));
+const hex = (h: string): [number, number, number] => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 
 /** A new A4 page set in DM Sans. */
 function newPdf(): { pdf: jsPDF; font: string } {
@@ -144,7 +144,6 @@ function facts(pdf: jsPDF, font: string, rows: [string, string][], x: number, y:
 
 /** A quotation (proforma invoice), invoice, delivery note or credit note as a PDF (A4). */
 export async function documentPdf(data: DocData, today: string): Promise<ArrayBuffer> {
-  void today;
   const { pdf, font } = newPdf();
   const W = pdf.internal.pageSize.getWidth();
   const H = pdf.internal.pageSize.getHeight();
@@ -194,10 +193,13 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
     y += 5;
   }
 
-  // Lines: Desc, Qty, Price, Amount (a delivery note: Desc, Qty). Discount is only on the total card.
-  const head = isDN ? [["Desc", "Qty"]] : [["Desc", "Qty", "Price", `Amount (${cur})`]];
+  // Lines: Description, Qty, Unit, Price, Amount (a delivery note: Description, Qty, Unit). The currency is on
+  // the headings, the values are numbers. Discount is only on the total card.
+  const head = isDN ? [["Description", "Qty", "Unit"]] : [["Description", "Qty", "Unit", `Price (${cur})`, `Amount (${cur})`]];
   const body = data.lines.map((l) =>
-    isDN ? [l.description, qtyUnit(l.quantity, l.unit)] : [l.description, qtyUnit(l.quantity, l.unit), num(l.unit_price), num(d.vat_rate === null || d.vat_rate === undefined ? (d.prices_include_vat ? l.line_total : l.line_net) : l.line_total)],
+    isDN
+      ? [l.description, qty(l.quantity), l.unit || "-"]
+      : [l.description, qty(l.quantity), l.unit || "-", num(l.unit_price), num(d.vat_rate === null || d.vat_rate === undefined ? (d.prices_include_vat ? l.line_total : l.line_net) : l.line_total)],
   );
   autoTable(pdf, {
     startY: y + 1,
@@ -208,28 +210,38 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
     styles: { font, fontSize: 8.8, cellPadding: 2.3, textColor: INK, lineColor: LINE, lineWidth: 0 },
     headStyles: { fillColor: GREEN, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 8.5 },
     alternateRowStyles: { fillColor: PAPER },
-    columnStyles: isDN ? { 1: { halign: "right", cellWidth: 36 } } : { 1: { halign: "right", cellWidth: 28 }, 2: { halign: "right", cellWidth: 32 }, 3: { halign: "right", cellWidth: 36 } },
+    columnStyles: isDN
+      ? { 1: { halign: "right", cellWidth: 24 }, 2: { cellWidth: 30 } }
+      : { 1: { halign: "right", cellWidth: 18 }, 2: { cellWidth: 24 }, 3: { halign: "right", cellWidth: 32 }, 4: { halign: "right", cellWidth: 36 } },
     didParseCell: (h) => {
-      if (h.section === "head" && h.column.index > 0) h.cell.styles.halign = "right";
+      if (h.section === "head" && h.column.index > 0 && h.column.index !== 2) h.cell.styles.halign = "right";
     },
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   y = ((pdf as any).lastAutoTable?.finalY ?? y + 20) + 6;
 
-  // Total card: Total, Discount (X%), Total after discount, VAT, Grand total (then paid and balance on invoices).
+  // Total card: Total, Discount, Total after discount, VAT, Grand total (then paid and balance on invoices).
+  // The currency is on the labels ("Total (TZS)"), the values are numbers only. Then the grand total in
+  // words, and the status stamp under the card.
   if (!isDN) {
     const t = documentTotals(d);
-    const card: [string, string, boolean][] = totalLines(t).map((l) => [l.label, `${l.minus && l.value ? "- " : ""}${money(l.value, cur)}`, Boolean(l.strong)]);
-    if (d.type === "invoice" && Number(d.paid_total) > 0) card.push(["Paid", `- ${money(d.paid_total, cur)}`, false]);
-    if (d.type === "invoice" && Number(d.credited_total) > 0) card.push(["Credited", `- ${money(d.credited_total, cur)}`, false]);
-    if (d.type === "invoice" && (Number(d.paid_total) > 0 || Number(d.credited_total) > 0)) card.push(["Balance due", money(d.balance, cur), true]);
-    if (y + card.length * 6.4 + 8 > H - 20) {
+    const c = ` (${cur})`;
+    const card: [string, string, boolean][] = totalLines(t, cur).map((l) => [l.label, `${l.minus && l.value ? "- " : ""}${cardNumber(l.value)}`, Boolean(l.strong)]);
+    if (d.type === "invoice" && Number(d.paid_total) > 0) card.push([`Paid${c}`, `- ${cardNumber(d.paid_total)}`, false]);
+    if (d.type === "invoice" && Number(d.credited_total) > 0) card.push([`Credited${c}`, `- ${cardNumber(d.credited_total)}`, false]);
+    if (d.type === "invoice" && (Number(d.paid_total) > 0 || Number(d.credited_total) > 0)) card.push([`Balance due${c}`, cardNumber(d.balance), true]);
+    pdf.setFontSize(8);
+    const words = pdf.splitTextToSize(amountInWords(t.grand, cur), 70) as string[];
+    const cardH = card.length * 6.4 + 4 + 5 + words.length * 3.6 + 2;
+    const stamp = documentStamp(d, today);
+    const stampH = stamp ? 22 : 0;
+    if (y + cardH + stampH + 8 > H - 20) {
       pdf.addPage();
       y = 20;
     }
     const bx = W - 92;
     pdf.setFillColor(...PAPER);
-    pdf.roundedRect(bx, y - 4, 78, card.length * 6.4 + 4, 2, 2, "F");
+    pdf.roundedRect(bx, y - 4, 78, cardH, 2, 2, "F");
     card.forEach(([k, v, strong], i) => {
       pdf.setFont(font, strong ? "bold" : "normal");
       pdf.setFontSize(strong ? 10 : 8.8);
@@ -237,7 +249,45 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
       pdf.text(k, bx + 4, y + 1 + i * 6.4);
       pdf.text(v, W - 18, y + 1 + i * 6.4, { align: "right" });
     });
-    y += card.length * 6.4 + 6;
+    const wy = y + card.length * 6.4 + 1;
+    pdf.setDrawColor(...LINE);
+    pdf.setLineWidth(0.2);
+    pdf.line(bx + 4, wy - 2.5, W - 18, wy - 2.5);
+    pdf.setFont(font, "normal");
+    pdf.setFontSize(7);
+    pdf.setTextColor(...QUIET);
+    pdf.text("Total in words", bx + 4, wy + 0.5);
+    pdf.setFont(font, "bold");
+    pdf.setFontSize(8);
+    pdf.setTextColor(...INK);
+    pdf.text(words, bx + 4, wy + 4.2);
+    y = y - 4 + cardH + 5;
+
+    // The stamp: the real status in its exact words; who and when under it for an answered quotation.
+    if (stamp) {
+      const color = hex(STAMP_COLOR[stamp.tone]);
+      const word = stamp.word.toUpperCase();
+      pdf.setFont(font, "bold");
+      pdf.setFontSize(15);
+      const sw = Math.min(78, pdf.getTextWidth(word) + 12);
+      const sxs = W - 14 - sw;
+      pdf.setDrawColor(...color);
+      pdf.setLineWidth(0.9);
+      pdf.roundedRect(sxs, y, sw, 11, 1.5, 1.5, "S");
+      pdf.setLineWidth(0.3);
+      pdf.roundedRect(sxs + 1.2, y + 1.2, sw - 2.4, 8.6, 1, 1, "S");
+      pdf.setTextColor(...color);
+      pdf.text(word, sxs + sw / 2, y + 7.7, { align: "center" });
+      y += 14;
+      if (stamp.lines.length) {
+        pdf.setFont(font, "normal");
+        pdf.setFontSize(7.8);
+        pdf.setTextColor(...INK);
+        const under = stamp.lines.flatMap((l) => pdf.splitTextToSize(l, 78) as string[]);
+        under.forEach((l, i) => pdf.text(l, W - 14, y + i * 3.8, { align: "right" }));
+        y += under.length * 3.8 + 2;
+      }
+    }
   } else if (d.delivered_to) {
     pdf.setFont(font, "normal");
     pdf.setFontSize(9);
@@ -267,7 +317,8 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
     y += 6 + wrapped.length * 4 + 2;
   };
   if (d.type === "invoice" || d.type === "quotation") block("Payment details", data.company.payment_details);
-  block("Terms and conditions", d.terms);
+  // A quotation's first line says how long it is valid, worked out from its valid-until date.
+  block("Terms and conditions", printedTerms(d));
   if (d.status === "void") block("Void", d.void_reason ? `This document is void: ${d.void_reason}` : "This document is void.");
 
   // Bottom: QR code on the left, signature on the right.
@@ -277,16 +328,17 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
     sy = H - 50;
   }
   if (data.publicUrl) {
-    const code = await QRCode.toDataURL(data.publicUrl, { margin: 0, width: 240, color: { dark: "#0f3d34", light: "#ffffff" } });
+    // Opens this exact document; ?via=qr records that it was opened from the QR code.
+    const code = await QRCode.toDataURL(`${data.publicUrl}?via=qr`, { margin: 0, width: 240, color: { dark: "#0f3d34", light: "#ffffff" } });
     pdf.addImage(code, "PNG", 14, sy, 26, 26);
     pdf.setFont(font, "normal");
     pdf.setFontSize(6.8);
     pdf.setTextColor(...QUIET);
-    pdf.text(["Scan to view and", "download this document"], 43, sy + 21);
+    pdf.text(pdf.splitTextToSize(qrCaption(kind.label), 30) as string[], 14, sy + 29.5);
   }
   const sx = W - 78;
   const signer = data.signer;
-  if (signer?.signature) {
+  if (signer?.signature && !isDN) {
     try {
       const { w, h } = fit(pdf, signer.signature, 56, 14);
       pdf.addImage(signer.signature, imageFormat(signer.signature), sx, sy + 18 - h, w, h);
@@ -303,17 +355,15 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
   if (isDN) {
     pdf.text("Received by (name and signature)", sx, sy + 23);
   } else if (signer?.name) {
+    // The director's name only: no title or position.
     pdf.setFont(font, "bold");
     pdf.setTextColor(...INK);
     pdf.text(signer.name, sx, sy + 23);
-    pdf.setFont(font, "normal");
-    pdf.setTextColor(...QUIET);
-    pdf.text([signer.job_title, signer.signed_at ? `Signed ${dmy(signer.signed_at)}` : ""].filter(Boolean).join(" · ") || "Authorised signature", sx, sy + 27);
   } else {
     pdf.text("Authorised signature", sx, sy + 23);
   }
 
-  footer(pdf, font, `${kind.label} ${d.number ?? "(draft)"}${rev > 1 ? ` Rev ${rev}` : ""} · ${data.company.legal_name || data.company.name} · Generated by MDV Accounts`);
+  footer(pdf, font, `${kind.label} ${d.number ?? "(draft)"}${rev > 1 ? ` Rev ${rev}` : ""} · ${data.company.legal_name || data.company.name} · Generated by Accounts`);
   return pdf.output("arraybuffer");
 }
 
@@ -373,7 +423,7 @@ export async function receiptPdf(
   pdf.setFontSize(7.5);
   pdf.setTextColor(...QUIET);
   pdf.text("Authorised signature", W - 74, y + 20);
-  footer(pdf, font, `Receipt ${p.receipt_number ?? ""} · ${data.company.legal_name || data.company.name} · Generated by MDV Accounts · ${dmy(today)}`);
+  footer(pdf, font, `Receipt ${p.receipt_number ?? ""} · ${data.company.legal_name || data.company.name} · Generated by Accounts · ${dmy(today)}`);
   return pdf.output("arraybuffer");
 }
 
@@ -412,6 +462,6 @@ export async function statementPdf(
   pdf.setFontSize(11);
   pdf.setTextColor(...GREEN);
   pdf.text(`Balance due: ${money(last?.balance ?? 0, data.customer.currency)}`, W - 14, y, { align: "right" });
-  footer(pdf, font, `Statement · ${data.customer.name} · ${data.company.legal_name || data.company.name} · Generated by MDV Accounts · ${dmy(today)}`);
+  footer(pdf, font, `Statement · ${data.customer.name} · ${data.company.legal_name || data.company.name} · Generated by Accounts · ${dmy(today)}`);
   return pdf.output("arraybuffer");
 }

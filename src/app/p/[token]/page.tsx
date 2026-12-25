@@ -10,9 +10,12 @@ import { todayISO } from "@/lib/utils";
 export const metadata: Metadata = { title: "Document", robots: { index: false, follow: false } };
 
 /** The customer's view of a document from its link: the document, its balance, the PDF. No sign-in. */
-export default async function PublicDocumentPage({ params }: PageProps<"/p/[token]">) {
+export default async function PublicDocumentPage({ params, searchParams }: PageProps<"/p/[token]">) {
   const { token } = await params;
-  const { data } = await (await createClient()).rpc("public_document", { p_token: token });
+  const sp = await searchParams;
+  // How it was opened (QR code, email button, plain link) is recorded in the document's history.
+  const via = sp.via === "qr" || sp.via === "email" ? sp.via : "link";
+  const { data } = await (await createClient()).rpc("public_document", { p_token: token, p_via: via });
   if (!data) {
     return (
       <main className="flex min-h-svh items-center justify-center bg-[#f4f3ee] p-6">
@@ -46,7 +49,7 @@ export default async function PublicDocumentPage({ params }: PageProps<"/p/[toke
         </div>
       </div>
       <DocumentPreview data={doc} today={todayISO()} />
-      <p className="mt-6 text-center text-xs text-[#55625e]">Sent through MDV Accounts</p>
+      <p className="mt-6 text-center text-xs text-[#55625e]">Sent through Accounts</p>
     </main>
   );
 }

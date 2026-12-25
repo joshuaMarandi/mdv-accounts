@@ -60,7 +60,8 @@ export function DocumentSettingsForm({ initial, canEdit }: { initial: DocSetting
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <FieldLabel htmlFor="valid">Quotations valid for (days)</FieldLabel>
-            <Input id="valid" type="number" min={1} max={365} value={String(v.quotation_valid_days)} onChange={(e) => setV({ ...v, quotation_valid_days: Number(e.target.value) })} />
+            <Input id="valid" type="number" value="7" readOnly disabled aria-describedby="valid-hint" />
+            <FieldDescription id="valid-hint">Fixed at 7 days from the quotation date. The first line of the terms and conditions says so.</FieldDescription>
           </Field>
           <Field>
             <FieldLabel htmlFor="limit">Expenses above this need approval (TZS)</FieldLabel>

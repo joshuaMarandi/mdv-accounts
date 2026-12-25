@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { AUTH_INPUT, AUTH_LABEL } from "@/components/auth/auth-input";
 
 export function ResetPasswordForm() {
   const router = useRouter();
@@ -41,12 +42,12 @@ export function ResetPasswordForm() {
         </Alert>
       ) : null}
       <Field>
-        <FieldLabel htmlFor="password">{"New password (at least 8 characters)"}</FieldLabel>
-        <Input id="password" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+        <FieldLabel htmlFor="password" className={AUTH_LABEL}>{"New password (at least 8 characters)"}</FieldLabel>
+        <Input id="password" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" className={AUTH_INPUT} />
       </Field>
       <Field>
-        <FieldLabel htmlFor="confirm">{"Type it again"}</FieldLabel>
-        <Input id="confirm" type="password" required minLength={8} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" />
+        <FieldLabel htmlFor="confirm" className={AUTH_LABEL}>{"Type it again"}</FieldLabel>
+        <Input id="confirm" type="password" required minLength={8} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" className={AUTH_INPUT} />
       </Field>
       <Button type="submit" size="lg" className="w-full" disabled={busy}>
         {"Save password and open the app"}

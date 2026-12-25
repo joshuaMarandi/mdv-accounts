@@ -9,7 +9,9 @@ export const metadata: Metadata = { title: "Quotation", robots: { index: false, 
 
 type Q = {
   number: string | null; revision: number; status: string; currency: string; total: number; issue_date: string; valid_until: string | null; subject: string | null;
-  responded_at: string | null; response_reason: string | null; public_token: string | null; customer: string | null; company: string | null;
+  responded_at: string | null; responded_by: string | null; response_reason: string | null; public_token: string | null; customer: string | null; company: string | null;
+  /** The contact this link was sent to. */
+  recipient: string | null;
 };
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -23,7 +25,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Accept or reject a quotation from the emailed link. No sign-in: the link's token is checked on the server. */
+/**
+ * Accept or reject a quotation from the emailed link. No sign-in: the link's token is checked on the server.
+ * Each recipient has their own link, so the answer (and every opening) is recorded with their name.
+ */
 export default async function QuotationResponsePage({ params, searchParams }: PageProps<"/q/[token]">) {
   const { token } = await params;
   const sp = await searchParams;
@@ -46,10 +51,13 @@ export default async function QuotationResponsePage({ params, searchParams }: Pa
       <div>
         <p className="text-sm text-muted-foreground">{q.company}</p>
         <h1 className="text-2xl font-semibold">{label}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">For {q.customer}{q.subject ? ` · ${q.subject}` : ""}</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          For {q.recipient ? `${q.recipient}, ${q.customer}` : q.customer}
+          {q.subject ? ` · ${q.subject}` : ""}
+        </p>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">Grand total</dt>
+        <dt className="text-muted-foreground">Quotation amount</dt>
         <dd className="font-semibold tabular-nums">{money(q.total, q.currency)}</dd>
         <dt className="text-muted-foreground">Date</dt>
         <dd>{formatDate(q.issue_date)}</dd>
@@ -62,7 +70,7 @@ export default async function QuotationResponsePage({ params, searchParams }: Pa
       </dl>
       {q.public_token ? (
         <div className="flex flex-wrap gap-2">
-          <a href={`/p/${q.public_token}`} className="inline-flex h-10 items-center gap-2 rounded-lg border border-primary/45 px-4 text-sm font-medium text-primary hover:border-primary hover:bg-primary/10">
+          <a href={`/p/${q.public_token}?via=email`} className="inline-flex h-10 items-center gap-2 rounded-lg border border-primary/45 px-4 text-sm font-medium text-primary hover:border-primary hover:bg-primary/10">
             <FileText className="size-4" /> View the quotation
           </a>
           <a href={`/p/${q.public_token}/pdf?download=1`} download className="inline-flex h-10 items-center gap-2 rounded-lg border border-primary/45 px-4 text-sm font-medium text-primary hover:border-primary hover:bg-primary/10">
@@ -74,14 +82,15 @@ export default async function QuotationResponsePage({ params, searchParams }: Pa
         <div className={q.status === "accepted" ? "status-chip-success rounded-lg p-4" : "status-chip-danger rounded-lg p-4"}>
           <p className="flex items-center gap-2 font-semibold">
             {q.status === "accepted" ? <CheckCircle2 className="size-5" /> : <XCircle className="size-5" />}
-            {q.status === "accepted" ? "This quotation was accepted" : "This quotation was rejected"}
+            {q.status === "accepted" ? "Accepted" : "Rejected"}
+            {q.responded_by ? ` by ${q.responded_by}` : ""}
             {q.responded_at ? ` on ${formatDate(q.responded_at, true)}` : ""}.
           </p>
           {q.response_reason ? <p className="mt-1 text-sm">Reason: {q.response_reason}</p> : null}
           <p className="mt-2 text-sm">It cannot be answered again from this link. Thank you.</p>
         </div>
       ) : open ? (
-        <RespondForm token={token} initial={initial} />
+        <RespondForm token={token} initial={initial} defaultName={q.recipient ?? ""} />
       ) : (
         <p className="text-sm text-muted-foreground">This quotation can no longer be answered. Please contact {q.company}.</p>
       )}

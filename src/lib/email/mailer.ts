@@ -21,7 +21,9 @@ function config() {
     port,
     secure: (process.env.SMTP_SECURE ?? (port === 465 ? "true" : "false")) === "true",
     auth: { user, pass },
-    from: { name: process.env.MAIL_FROM_NAME ?? "MDV Accounts", address: process.env.MAIL_FROM ?? user },
+    // "Account | MDV Vehicle Fleet Limited" <account@mdvfleet.co.tz>. The address must be one the SMTP account may
+    // send as (the mailbox itself, or an alias of it); MAIL_FROM changes it.
+    from: { name: process.env.MAIL_FROM_NAME ?? "Account | MDV Vehicle Fleet Limited", address: process.env.MAIL_FROM ?? "account@mdvfleet.co.tz" },
     replyTo: process.env.MAIL_REPLY_TO || undefined,
   };
 }

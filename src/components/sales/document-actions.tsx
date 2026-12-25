@@ -17,7 +17,7 @@ import { ConfirmDialog } from "@/components/patterns/confirm-dialog";
 import { DocumentEditorSheet } from "@/components/sales/document-editor-sheet";
 import { KINDS, money, slugFor } from "@/lib/sales";
 
-export type ActionDoc = { id: string; type: string; status: string; number: string | null; balance: number; currency: string; publicUrl: string | null; shown: string; revision?: number; hasInvoice?: boolean };
+export type ActionDoc = { id: string; type: string; status: string; number: string | null; balance: number; currency: string; publicUrl: string | null; shown: string; revision?: number; hasInvoice?: boolean; customerId?: string };
 export type ActionCan = { edit: boolean; del: boolean; approve: boolean; invoice: boolean; deliveryNote: boolean; creditNote: boolean; payment: boolean; writeOff: boolean };
 export type Recipient = { label: string; value: string };
 
@@ -49,6 +49,12 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
 
   const convert = (to: string, label: string) => run(convertDocument(doc.id, to), `${label} made as a draft`, (d) => router.push(d.href));
   const sendLabel = doc.type === "credit_note" ? "Approve" : doc.type === "delivery_note" ? "Issue" : draft ? "Send" : "Send again";
+  // Send again: never for an accepted quotation; a rejected one goes out as its next revision.
+  const rejected = doc.type === "quotation" && doc.status === "declined";
+  const canSend =
+    (draft && (doc.type !== "credit_note" ? can.edit : can.approve)) ||
+    (rejected && can.edit) ||
+    (!draft && ["sent", "partly_paid", "issued", "approved"].includes(doc.status) && doc.type !== "delivery_note" && can.edit);
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
@@ -64,14 +70,14 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
           }
         />
       ) : null}
-      {doc.type === "quotation" && doc.status === "declined" && can.edit ? (
-        <Button className="h-10" disabled={busy} onClick={() => setMode("revise")}>
-          <RotateCcw /> Revise and send again
-        </Button>
-      ) : null}
-      {(draft && (doc.type !== "credit_note" ? can.edit : can.approve)) || (!draft && ["sent", "partly_paid", "accepted", "issued", "approved"].includes(doc.status) && doc.type !== "delivery_note") ? (
+      {canSend ? (
         <Button className="h-10" onClick={() => setMode("send")}>
           {doc.type === "credit_note" && draft ? <Check /> : <Send />} {sendLabel}
+        </Button>
+      ) : null}
+      {rejected && can.edit ? (
+        <Button variant="outline" className="h-10" disabled={busy} onClick={() => setMode("revise")}>
+          <RotateCcw /> Change first
         </Button>
       ) : null}
       {openInvoice && can.payment ? (
@@ -87,7 +93,7 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
             <Check /> Accepted
           </Button>
           <Button variant="outline" className="h-10" disabled={busy} onClick={() => setMode("decline")}>
-            <X /> Declined
+            <X /> Rejected
           </Button>
         </>
       ) : null}
@@ -188,13 +194,13 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
       })} />
       <ReasonDialog open={mode === "deliver"} title="Delivered" description="Who received the goods (name and position)." label="Received by" onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(markDocument(doc.id, doc.type, "delivered", { received_by: text }), "Marked delivered")} />
       <ReasonDialog open={mode === "void"} title={`Void ${doc.number ?? ""}`} description="The document keeps its number and shows VOID. This cannot be undone." label="Reason" danger onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(voidDocument(doc.id, doc.type, text), "Voided")} />
-      <ReasonDialog open={mode === "decline"} title="Declined" description="Why the customer declined. It shows on the quotation and in its history." label="Reason" danger onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(markDocument(doc.id, doc.type, "declined", { reason: text }), "Marked declined.")} />
+      <ReasonDialog open={mode === "decline"} title="Rejected" description="Why the customer rejected it. It shows on the quotation, under its stamp and in its history." label="Reason" danger onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(markDocument(doc.id, doc.type, "declined", { reason: text }), "Marked rejected.")} />
       <ConfirmDialog
         open={mode === "revise"}
         onOpenChange={(o) => !o && setMode(null)}
         title={`Revise ${doc.number ?? "the quotation"}?`}
         description={`It goes back to a draft as Rev ${(doc.revision ?? 1) + 1}, with the same number. The earlier revision and the customer's reason stay in the history. Change it, then send it again.`}
-        confirmLabel="Revise"
+        confirmLabel="Change first"
         onConfirm={async () => {
           await run(reviseQuotation(doc.id), `Rev ${(doc.revision ?? 1) + 1} is ready to change and send.`);
         }}
@@ -227,38 +233,49 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
 }
 
 function SendDialog({ open, onClose, doc, title, emails, phones, busy, onSend, reminder }: { open: boolean; onClose: () => void; doc: ActionDoc; title: string; emails: Recipient[]; phones: Recipient[]; busy: boolean; reminder: boolean; onSend: (o: { emails: string[]; phones: string[]; note: string }) => void }) {
-  const [pickedE, setPickedE] = React.useState<string[]>(() => emails.slice(0, 3).map((e) => e.value));
+  const [pickedE, setPickedE] = React.useState<string[]>(() => emails.map((e) => e.value));
   const [pickedP, setPickedP] = React.useState<string[]>([]);
-  const [extra, setExtra] = React.useState("");
   const [note, setNote] = React.useState("");
-  const all = [...pickedE, ...extra.split(/[,;\s]+/).filter(Boolean)];
   const issueOnly = doc.type === "delivery_note" || doc.type === "credit_note";
+  const rejected = doc.type === "quotation" && doc.status === "declined";
   return (
     <Dialog open={open} onOpenChange={(o) => (o ? null : onClose())}>
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
+            {rejected ? `It goes out as Rev ${(doc.revision ?? 1) + 1} with the same number; the rejection stays in the history. ` : ""}
             {doc.status === "draft" ? "It gets its number now and can no longer be changed. " : ""}
-            The email carries the PDF and a link{doc.type === "invoice" ? `; amount due ${money(doc.balance, doc.currency)}` : ""}.{issueOnly ? " Sending to the customer is optional." : ""}
+            The email carries the PDF{doc.type === "quotation" ? " and Accept and Reject buttons, each recipient with their own link" : ""}
+            {doc.type === "invoice" ? `; amount due ${money(doc.balance, doc.currency)}` : ""}.{issueOnly ? " Sending to the customer is optional." : ""}
           </DialogDescription>
         </DialogHeader>
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Email to</legend>
-          {emails.length === 0 ? <p className="text-sm text-muted-foreground">The customer has no email. Add one below or on the customer.</p> : null}
+          {emails.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No contact is set to receive this document by email.{" "}
+              {doc.customerId ? (
+                <Link href={`/customers/${doc.customerId}?contacts=1`} className="text-primary underline-offset-4 hover:underline">
+                  Set it in the customer&apos;s contacts
+                </Link>
+              ) : null}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">Only the contacts set to receive it. Change who gets what in the customer&apos;s contacts.</p>
+          )}
           {emails.map((e) => (
-            <label key={e.value} className="flex items-center gap-2 text-sm">
+            <label key={e.value} className="flex min-h-10 items-center gap-2 text-sm">
               <Checkbox checked={pickedE.includes(e.value)} onCheckedChange={(c) => setPickedE((s) => (c === true ? [...s, e.value] : s.filter((x) => x !== e.value)))} />
               {e.label}
             </label>
           ))}
-          <Input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Other addresses, separated by commas" />
         </fieldset>
         {phones.length ? (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">SMS to</legend>
             {phones.map((p) => (
-              <label key={p.value} className="flex items-center gap-2 text-sm">
+              <label key={p.value} className="flex min-h-10 items-center gap-2 text-sm">
                 <Checkbox checked={pickedP.includes(p.value)} onCheckedChange={(c) => setPickedP((s) => (c === true ? [...s, p.value] : s.filter((x) => x !== p.value)))} />
                 {p.label}
               </label>
@@ -274,8 +291,8 @@ function SendDialog({ open, onClose, doc, title, emails, phones, busy, onSend, r
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy || (!issueOnly && all.length === 0 && pickedP.length === 0)} onClick={() => onSend({ emails: all, phones: pickedP, note })}>
-            <Send /> {all.length || pickedP.length ? `Send to ${all.length + pickedP.length}` : doc.type === "credit_note" ? "Approve" : "Issue"}
+          <Button disabled={busy || (!issueOnly && pickedE.length === 0 && pickedP.length === 0)} onClick={() => onSend({ emails: pickedE, phones: pickedP, note })}>
+            <Send /> {busy ? "Sending..." : pickedE.length || pickedP.length ? `Send to ${pickedE.length + pickedP.length}` : doc.type === "credit_note" ? "Approve" : "Issue"}
           </Button>
         </DialogFooter>
       </DialogContent>

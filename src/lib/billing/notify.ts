@@ -94,7 +94,7 @@ export async function queueBillingMessages(actions: BillingAction[]): Promise<nu
           ? `Huduma yako ya ${pkg} imesimamishwa kwa sababu ankara hazijalipwa. Lipa ankara zilizobaki ili irudi mara moja.`
           : `Your ${pkg} subscription is suspended because invoices are unpaid. Pay what is due and it comes back at once.`;
     const subject = a.action === "trial_ending" ? (sw ? `Majaribio ya ${pkg} yanaisha` : `Your ${pkg} trial is ending`) : sw ? `Huduma ya ${pkg} imesimamishwa` : `Your ${pkg} subscription is suspended`;
-    const mail = brandedEmail({ heading: subject, greeting: sw ? `Habari ${sub.customers.name},` : `Hello ${sub.customers.name},`, paragraphs: [text], note: `${company}, through MDV Accounts.` });
+    const mail = brandedEmail({ heading: subject, greeting: sw ? `Habari ${sub.customers.name},` : `Hello ${sub.customers.name},`, paragraphs: [text], note: `${company}, through Accounts.` });
     const to = recipients(sub, sub.customers);
     for (const email of to.emails) rows.push({ company_id: a.company_id, channel: "email", recipient: email, template: `billing_${a.action}`, subject, body_text: mail.text, data: { html: mail.html, attach: false } });
     for (const phone of to.phones) rows.push({ company_id: a.company_id, channel: "sms", recipient: phone, template: `billing_${a.action}_sms`, body_text: `${company}: ${text}`, data: {} });

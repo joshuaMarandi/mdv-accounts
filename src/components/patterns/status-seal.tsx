@@ -29,11 +29,16 @@ function Star({ cx, cy, r, color }: { cx: number; cy: number; r: number; color: 
   return <polygon points={pts} fill={color} />;
 }
 
-export function StatusSeal({ status, date, className }: { status: SealStatus; date?: string | null; className?: string }) {
-  const { color, word } = TONES[status];
-  const id = `seal-${status}`;
+/**
+ * `word` is the document's real status in its exact words (Accepted, Paid, Partially paid ...); without it
+ * the tone's own word is used. Colour: green done, red rejected, charcoal waiting.
+ */
+export function StatusSeal({ status, word: ownWord, date, className }: { status: SealStatus; word?: string; date?: string | null; className?: string }) {
+  const { color } = TONES[status];
+  const word = (ownWord ?? TONES[status].word).toUpperCase();
+  const id = `seal-${status}-${word.replace(/\W+/g, "")}`;
   // Long words get a smaller banner font so they fit.
-  const wordSize = word.length > 8 ? 21 : 23;
+  const wordSize = word.length > 12 ? 15 : word.length > 10 ? 17 : word.length > 8 ? 20 : 23;
   return (
     <svg viewBox="0 0 200 200" role="img" aria-label={word} className={className} style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}>
       <defs>
