@@ -19,7 +19,7 @@ export function AuthShell({ title, description, children }: { title: string; des
       <div className="relative z-10 flex min-h-svh flex-col px-4 md:px-8">
         <header className="mx-auto flex h-20 w-full max-w-5xl items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-white/70">
-            <AccountsLogo className="h-12" />
+            <AccountsLogo markClassName="size-11" />
           </Link>
           <Link href="/" className="flex h-11 items-center gap-2 rounded-full border border-white/30 bg-white/10 px-4 text-sm font-medium transition-colors hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none">
             <ArrowLeft className="size-4" aria-hidden="true" /> Back to home

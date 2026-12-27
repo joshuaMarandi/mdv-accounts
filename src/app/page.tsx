@@ -21,7 +21,7 @@ export default async function LandingPage() {
       <header className="sticky top-0 z-30 h-16 border-b border-white/10 bg-[#0f3d34]/90 backdrop-blur">
         <div className="mx-auto flex h-full max-w-6xl items-center justify-between px-4 md:px-6">
           <Link href="/" className="flex items-center gap-2">
-            <AccountsLogo className="h-11" />
+            <AccountsLogo />
           </Link>
           <Button asChild className="h-10 bg-[#d98b1f] text-[#2a1b00] shadow-[0_3px_0_0_#8a5410] hover:bg-[#e69c33] active:translate-y-[3px] active:shadow-none">
             <Link href="/login">Sign in</Link>
