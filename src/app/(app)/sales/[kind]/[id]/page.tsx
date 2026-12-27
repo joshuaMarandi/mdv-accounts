@@ -2,8 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/shell/page-title";
 import { StatusChip } from "@/components/patterns/status-chip";
-import { StatusSeal } from "@/components/patterns/status-seal";
-import { documentStamp } from "@/lib/document-text";
+import { documentStamp, STAMP_COLOR } from "@/lib/document-text";
+import { statusStampSvg } from "@/lib/seal";
 import { describeEvent } from "@/lib/document-history";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Info } from "lucide-react";
@@ -54,7 +54,8 @@ export default async function DocumentPage({ params }: PageProps<"/sales/[kind]/
   const meta = statusMeta(shown, d.type);
   // The seal says the real status in its exact words (it used to say Approved for Accepted and Paid).
   const stamp = documentStamp(d, today);
-  const seal = stamp ? { word: stamp.word, tone: stamp.tone === "success" ? ("approved" as const) : stamp.tone === "danger" ? ("rejected" as const) : ("submitted" as const) } : null;
+  // The same round stamp as on the document: type, status and the date of that status.
+  const seal = stamp ? statusStampSvg({ type: kind.label, word: stamp.word, date: stamp.date, color: STAMP_COLOR[stamp.tone], id: `side-stamp-${d.id}` }) : null;
 
   return (
     <>
@@ -107,7 +108,7 @@ export default async function DocumentPage({ params }: PageProps<"/sales/[kind]/
               <h2 className="font-semibold">Status</h2>
               <StatusChip status={shown} tone={meta.tone} label={meta.label} />
             </div>
-            {seal ? <StatusSeal status={seal.tone} word={seal.word} date={formatDate(raw.responded_at ?? d.issue_date)} className="mx-auto mt-3 size-32" /> : null}
+            {seal ? <div className="mx-auto mt-3 size-32" dangerouslySetInnerHTML={{ __html: seal }} /> : null}
             {stamp?.lines.map((line) => (
               <p key={line} className="mt-2 text-center text-sm">
                 {line}

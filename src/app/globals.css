@@ -603,3 +603,8 @@ thead:not(.head-keep) th {
   color: var(--foreground);
   font-weight: 700;
 }
+
+/* Printed documents write their headings as they are, so the currency stays in capitals ("Price (TZS)"). */
+thead.head-keep th {
+  text-transform: none;
+}
