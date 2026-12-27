@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { TiltCard } from "./tilt-card";
-import { OWNER_NAME, SYSTEM_NAME } from "@/lib/branding";
+import { SYSTEM_NAME } from "@/lib/branding";
+import { companyDisplayName } from "@/lib/owner-name";
 
 /**
  * Sign-in pages: the brand green with faint ledger lines, the message on the left, a raised card with
  * the form on the right (stacked on phones). Flat colours, no gradients, as on the landing page.
  */
-export function AuthShell({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+export async function AuthShell({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+  const OWNER_NAME = await companyDisplayName();
   return (
     <main className="relative min-h-svh bg-[#0f3d34] text-white">
       <div

@@ -121,6 +121,19 @@ const SIGNATURE = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
  * The director's signature (drawn or uploaded, a PNG) and name. It is the only signature on documents:
  * every quotation, proforma invoice and invoice pulls it from here.
  */
+/** The company seal (muhuri), a PNG data URL, or null to remove it. */
+export async function saveCompanySeal(image: string | null): Promise<ActionResult> {
+  if (image !== null) {
+    if (!SIGNATURE.test(image)) return { ok: false, error: "The seal must be a PNG image." };
+    if (image.length > 1_300_000) return { ok: false, error: "The seal image is too large. Use a smaller picture." };
+  }
+  const res = await rpc("set_company_seal", { p_image: image });
+  if (!res.ok) return res;
+  revalidatePath("/settings/company");
+  revalidatePath("/sales", "layout");
+  return { ok: true, data: null };
+}
+
 export async function saveDirectorSignature(name: string, image: string | null): Promise<ActionResult> {
   if (image !== null) {
     if (!SIGNATURE.test(image)) return { ok: false, error: "The signature must be a PNG image." };

@@ -3,6 +3,7 @@ import { CheckCircle2, Download, FileText, XCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { money } from "@/lib/sales";
 import { formatDate } from "@/lib/utils";
+import { purposesOf } from "@/lib/messaging/templates";
 import { RespondForm } from "./respond-form";
 
 export const metadata: Metadata = { title: "Quotation", robots: { index: false, follow: false } };
@@ -45,6 +46,7 @@ export default async function QuotationResponsePage({ params, searchParams }: Pa
   const label = `Quotation ${q.number ?? ""}${q.revision > 1 ? ` (Rev ${q.revision})` : ""}`;
   const answered = q.status === "accepted" || q.status === "declined";
   const open = q.status === "sent";
+  const purposes = purposesOf(q.subject);
   const initial = sp.answer === "accept" || sp.answer === "reject" ? sp.answer : null;
   return (
     <Shell>
@@ -53,14 +55,27 @@ export default async function QuotationResponsePage({ params, searchParams }: Pa
         <h1 className="text-2xl font-semibold">{label}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           For {q.recipient ? `${q.recipient}, ${q.customer}` : q.customer}
-          {q.subject ? ` · ${q.subject}` : ""}
         </p>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">Quotation amount</dt>
+        <dt className="text-muted-foreground">Total</dt>
         <dd className="font-semibold tabular-nums">{money(q.total, q.currency)}</dd>
-        <dt className="text-muted-foreground">Date</dt>
-        <dd>{formatDate(q.issue_date)}</dd>
+        {purposes.length ? (
+          <>
+            <dt className="text-muted-foreground">For</dt>
+            <dd>
+              {purposes.length === 1 ? (
+                purposes[0]
+              ) : (
+                <ul className="list-disc pl-4">
+                  {purposes.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              )}
+            </dd>
+          </>
+        ) : null}
         {q.valid_until ? (
           <>
             <dt className="text-muted-foreground">Valid until</dt>

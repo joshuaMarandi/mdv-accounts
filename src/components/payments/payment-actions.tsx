@@ -51,7 +51,7 @@ export function PaymentActions({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {payment.status === "pending" && canEdit ? (
         <>
-          <Button className="h-10" disabled={busy} onClick={() => run(confirmPayment(payment.id, recipients.length > 0), "Confirmed; receipt numbered")}>
+          <Button className="h-10" disabled={busy} onClick={() => run(confirmPayment(payment.id, recipients.length > 0), "Done")}>
             <Check /> Confirm (seen in the bank)
           </Button>
           <Button variant="outline" className="h-10" onClick={() => setMode("reject")}>
@@ -112,7 +112,7 @@ export function PaymentActions({
             <Button variant="outline" onClick={() => setMode(null)}>
               Cancel
             </Button>
-            <Button variant="destructive" disabled={busy || !text.trim()} onClick={() => run(rejectPayment(payment.id, text.trim()), "Rejected")}>
+            <Button variant="destructive" disabled={busy || !text.trim()} onClick={() => run(rejectPayment(payment.id, text.trim()), "Done")}>
               Reject
             </Button>
           </DialogFooter>

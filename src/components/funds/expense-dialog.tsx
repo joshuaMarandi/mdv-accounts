@@ -208,7 +208,7 @@ export function PendingExpenses({ rows, canApprove }: { rows: { id: string; expe
                   const res = await decideExpense(r.id, true);
                   setBusy(null);
                   if (!res.ok) return toast.error(res.error);
-                  toast.success("Approved");
+                  toast.success("Done");
                   router.refresh();
                 }}
               >
@@ -231,7 +231,7 @@ export function PendingExpenses({ rows, canApprove }: { rows: { id: string; expe
                     toast.error(res.error);
                     return false;
                   }
-                  toast.success("Expense rejected.");
+                  toast.success("Done");
                   router.refresh();
                 }}
               />

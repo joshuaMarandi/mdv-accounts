@@ -5,14 +5,15 @@ import { CompanyForm } from "./company-form";
 import { LogoField } from "./logo-field";
 import { DocumentSettingsForm, type DocSettings } from "./document-settings";
 import { DirectorSignature } from "./director-signature";
+import { CompanySeal } from "./company-seal";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function CompanyPage() {
   const session = await requirePermission("settings.company", "view");
   const c = session.company!;
   const supabase = await createClient();
-  const [{ data: raw }, { data: director }] = await Promise.all([supabase.rpc("company_settings"), supabase.from("company_director").select("name, signature_image").eq("company_id", c.id).maybeSingle()]);
-  const dir = director as { name: string | null; signature_image: string | null } | null;
+  const [{ data: raw }, { data: director }] = await Promise.all([supabase.rpc("company_settings"), supabase.from("company_director").select("name, signature_image, seal_image").eq("company_id", c.id).maybeSingle()]);
+  const dir = director as { name: string | null; signature_image: string | null; seal_image: string | null } | null;
   const st = (raw ?? {}) as Partial<DocSettings> & { terms?: Partial<DocSettings["terms"]>; prefixes?: Partial<DocSettings["prefixes"]> };
   const docSettings: DocSettings = {
     payment_details: st.payment_details ?? "",
@@ -40,6 +41,15 @@ export default async function CompanyPage() {
         </CardHeader>
         <CardContent>
           <DirectorSignature initialName={dir?.name ?? ""} initialImage={dir?.signature_image ?? null} canEdit={session.can("settings.company", "edit")} />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Company seal</CardTitle>
+          <CardDescription>The muhuri, printed next to the director&apos;s signature on invoices and receipts. It is not the status stamp.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <CompanySeal initialImage={dir?.seal_image ?? null} canEdit={session.can("settings.company", "edit")} />
         </CardContent>
       </Card>
       <Card>

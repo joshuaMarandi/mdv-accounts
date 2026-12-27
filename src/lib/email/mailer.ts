@@ -2,7 +2,8 @@ import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { brandLogoBytes } from "@/lib/logo";
-import { LOGO_SLOT } from "@/lib/email/layout";
+import { COMPANY_SLOT, LOGO_SLOT } from "@/lib/email/layout";
+import { companyDisplayName } from "@/lib/owner-name";
 
 /**
  * SMTP sender. Defaults suit Gmail with an app password:
@@ -21,9 +22,9 @@ function config() {
     port,
     secure: (process.env.SMTP_SECURE ?? (port === 465 ? "true" : "false")) === "true",
     auth: { user, pass },
-    // "Account | MDV Vehicle Fleet Limited" <account@mdvfleet.co.tz>. The address must be one the SMTP account may
-    // send as (the mailbox itself, or an alias of it); MAIL_FROM changes it.
-    from: { name: process.env.MAIL_FROM_NAME ?? "Account | MDV Vehicle Fleet Limited", address: process.env.MAIL_FROM ?? "account@mdvfleet.co.tz" },
+    // Sent from account@mdvfleet.co.tz as "Account | <company name from the settings>". The address must be one
+    // the SMTP account may send as (the mailbox itself, or an alias of it); MAIL_FROM changes it.
+    from: process.env.MAIL_FROM ?? "account@mdvfleet.co.tz",
     replyTo: process.env.MAIL_REPLY_TO || undefined,
   };
 }
@@ -88,8 +89,12 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
     const to = (Array.isArray(message.to) ? message.to : [message.to]).map((x) => x.toLowerCase());
     const office = message.noCc ? null : officeCc();
     const cc = [...new Set([...(message.cc ?? []), ...(office ? [office] : [])].map((x) => x.toLowerCase()))].filter((x) => !to.includes(x));
-    const { html, attachments } = await withLogo(message);
-    await transporter.sendMail({ from: c.from, replyTo: c.replyTo, to: message.to, cc: cc.length ? cc : undefined, subject: message.subject, html, text: message.text, attachments: attachments.length ? attachments : undefined });
+    const company = await companyDisplayName(message.companyId ?? null);
+    const logo = await withLogo(message);
+    const html = logo.html.replaceAll(COMPANY_SLOT, company.replace(/&/g, "&amp;").replace(/</g, "&lt;"));
+    const attachments = logo.attachments;
+    const from = { name: process.env.MAIL_FROM_NAME || `Account | ${company}`, address: c.from };
+    await transporter.sendMail({ from, replyTo: c.replyTo, to: message.to, cc: cc.length ? cc : undefined, subject: message.subject, html, text: message.text, attachments: attachments.length ? attachments : undefined });
     return { ok: true };
   } catch (e) {
     const err = e as { message?: string; responseCode?: number };

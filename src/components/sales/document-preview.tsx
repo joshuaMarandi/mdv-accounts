@@ -193,6 +193,11 @@ export async function DocumentPreview({ data, today = todayISO() }: { data: DocD
               </figure>
             ) : null}
           </div>
+          <div className="flex items-end gap-3">
+          {d.type === "invoice" && data.signer?.seal ? (
+            // eslint-disable-next-line @next/next/no-img-element -- the company seal from the settings
+            <img src={data.signer.seal} alt="Company seal" className="size-24 shrink-0 object-contain" />
+          ) : null}
           <div className="w-60">
             <div className="flex h-14 items-end">
               {data.signer?.signature && !isDN ? (
@@ -209,6 +214,7 @@ export async function DocumentPreview({ data, today = todayISO() }: { data: DocD
                 "Authorised signature"
               )}
             </div>
+          </div>
           </div>
         </footer>
       </div>

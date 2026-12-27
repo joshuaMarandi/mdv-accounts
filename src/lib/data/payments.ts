@@ -10,12 +10,13 @@ const CUSTOMER = "name, tin, vrn, address, city, email, phone";
 export async function buildReceiptPdf(supabase: SupabaseClient, paymentId: string): Promise<{ pdf: ArrayBuffer; name: string } | null> {
   const { data: p } = await supabase.from("payments").select("*").eq("id", paymentId).maybeSingle();
   if (!p) return null;
-  const pay = p as { customer_id: string; company_id: string; receipt_number: string | null; payment_date: string; amount: number; currency: string; method: string; reference: string | null; unallocated: number; status: string; confirmed_by: string | null };
-  const [{ data: customer }, { data: company }, { data: allocs }, { data: who }] = await Promise.all([
+  const pay = p as { customer_id: string; company_id: string; receipt_number: string | null; payment_date: string; amount: number; currency: string; method: string; reference: string | null; unallocated: number; status: string };
+  const [{ data: customer }, { data: company }, { data: allocs }, { data: director }] = await Promise.all([
     supabase.from("customers").select(CUSTOMER).eq("id", pay.customer_id).maybeSingle(),
     supabase.from("companies").select(COMPANY).eq("id", pay.company_id).maybeSingle(),
     supabase.from("allocations").select("amount, invoice:documents!allocations_invoice_id_fkey(number)").eq("payment_id", paymentId).is("deleted_at", null),
-    pay.confirmed_by ? supabase.from("profiles").select("full_name").eq("id", pay.confirmed_by).maybeSingle() : Promise.resolve({ data: null }),
+    // The director's signature and the company seal (the receipt never names the user who recorded it).
+    supabase.from("company_director").select("name, signature_image, seal_image").eq("company_id", pay.company_id).maybeSingle(),
   ]);
   const pdf = await receiptPdf(
     {
@@ -23,7 +24,9 @@ export async function buildReceiptPdf(supabase: SupabaseClient, paymentId: strin
       customer: customer as DocData["customer"],
       payment: pay,
       allocations: ((allocs ?? []) as unknown as { amount: number; invoice: { number: string | null } | null }[]).map((a) => ({ number: a.invoice?.number ?? null, amount: a.amount })),
-      receivedBy: (who as { full_name: string } | null)?.full_name ?? null,
+      signer: director
+        ? { name: (director as { name: string | null }).name, signature: (director as { signature_image: string | null }).signature_image, seal: (director as { seal_image: string | null }).seal_image }
+        : null,
     },
     todayISO(),
   );

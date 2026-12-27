@@ -27,7 +27,7 @@ export type DocData = {
   };
   lines: { description: string; quantity: number; unit: string; unit_price: number; discount_pct: number; vat_rate: number; line_net: number; line_vat: number; line_total: number }[];
   /** The director's signature from the company settings (a PNG data URL) and name. No title is printed. */
-  signer?: { name: string | null; job_title: string | null; signature: string | null; signed_at: string | null } | null;
+  signer?: { name: string | null; job_title: string | null; signature: string | null; signed_at: string | null; seal?: string | null } | null;
   publicUrl?: string | null;
 };
 
@@ -65,20 +65,33 @@ function imageFormat(dataUrl: string) {
   return /^data:image\/jpe?g/i.test(dataUrl) ? "JPEG" : "PNG";
 }
 
+/** The company seal (muhuri), kept in its shape inside a square, next to the signature. */
+function drawSeal(pdf: jsPDF, seal: string | null | undefined, x: number, y: number, size: number) {
+  if (!seal) return;
+  try {
+    const { w, h } = fit(pdf, seal, size, size);
+    pdf.addImage(seal, imageFormat(seal), x + (size - w) / 2, y + (size - h) / 2, w, h);
+  } catch {
+    // A seal that cannot be read is left off.
+  }
+}
+
 /**
  * Letterhead: a dark green bar, the logo (up to 56 px high), the company name and contact lines, a green rule.
  * Returns where the content starts.
  */
-async function letterhead(pdf: jsPDF, font: string, c: DocData["company"]): Promise<number> {
+async function letterhead(pdf: jsPDF, font: string, c: DocData["company"], box: { w: number; h: number } = { w: 42, h: 15 }): Promise<number> {
   const W = pdf.internal.pageSize.getWidth();
   pdf.setFillColor(...GREEN);
   pdf.rect(0, 0, W, 1.4, "F");
   let x = 14;
+  // A taller logo box (the receipt) moves the text down to stay centred on it, and the rule below it.
+  const shift = Math.max(0, (box.h - 15) / 2);
   const logo = await companyLogoDataUrl(c.id, Boolean(c.logo_url), c.logo_project_id);
   if (logo) {
     try {
-      const { w, h } = fit(pdf, logo, 42, 15);
-      pdf.addImage(logo, imageFormat(logo), 14, 9 + (15 - h) / 2, w, h);
+      const { w, h } = fit(pdf, logo, box.w, box.h);
+      pdf.addImage(logo, imageFormat(logo), 14, 9 + (box.h - h) / 2, w, h);
       x = 14 + w + 5;
     } catch {
       x = 14;
@@ -87,7 +100,7 @@ async function letterhead(pdf: jsPDF, font: string, c: DocData["company"]): Prom
   pdf.setTextColor(...INK);
   pdf.setFont(font, "bold");
   pdf.setFontSize(14);
-  pdf.text(c.legal_name || c.name, x, 14);
+  pdf.text(c.legal_name || c.name, x, 14 + shift);
   pdf.setFont(font, "normal");
   pdf.setFontSize(8.5);
   pdf.setTextColor(...QUIET);
@@ -96,11 +109,12 @@ async function letterhead(pdf: jsPDF, font: string, c: DocData["company"]): Prom
     [c.phone, c.email, c.website].filter(Boolean).join("  |  "),
     [c.tin ? `TIN ${c.tin}` : "", c.vrn ? `VRN ${c.vrn}` : ""].filter(Boolean).join("   "),
   ].filter(Boolean);
-  lines.forEach((l, i) => pdf.text(l, x, 19 + i * 4));
+  lines.forEach((l, i) => pdf.text(l, x, 19 + shift + i * 4));
+  const rule = 30 + shift * 2;
   pdf.setDrawColor(...GREEN2);
   pdf.setLineWidth(0.5);
-  pdf.line(14, 30, W - 14, 30);
-  return 30;
+  pdf.line(14, rule, W - 14, rule);
+  return rule;
 }
 
 /** The document name in large green capitals, centred. No seal or status words on paper. */
@@ -338,6 +352,8 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
   }
   const sx = W - 78;
   const signer = data.signer;
+  // Invoices: the company seal to the left of the director's signature.
+  if (d.type === "invoice") drawSeal(pdf, signer?.seal, sx - 31, sy - 3, 28);
   if (signer?.signature && !isDN) {
     try {
       const { w, h } = fit(pdf, signer.signature, 56, 14);
@@ -374,14 +390,16 @@ export async function receiptPdf(
     customer: DocData["customer"];
     payment: { receipt_number: string | null; payment_date: string; amount: number; currency: string; method: string; reference: string | null; unallocated: number; status: string };
     allocations: { number: string | null; amount: number }[];
-    receivedBy: string | null;
+    /** The director's signature and the company seal, from the settings. */
+    signer: { name: string | null; signature: string | null; seal: string | null } | null;
   },
   today: string,
 ): Promise<ArrayBuffer> {
   const { pdf, font } = newPdf();
   const W = pdf.internal.pageSize.getWidth();
   const p = data.payment;
-  const top = await letterhead(pdf, font, data.company);
+  // A larger logo than the 42 x 15 mm box, in proportion.
+  const top = await letterhead(pdf, font, data.company, { w: 62, h: 22 });
   title(pdf, font, "RECEIPT", top + 11);
   let y = top + 22;
   const rows: [string, string][] = [
@@ -414,16 +432,56 @@ export async function receiptPdf(
     columnStyles: { 1: { halign: "right", cellWidth: 50 } },
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  y = ((pdf as any).lastAutoTable?.finalY ?? y + 20) + 14;
-  pdf.setFont(font, "normal");
-  pdf.setFontSize(9);
+  y = ((pdf as any).lastAutoTable?.finalY ?? y + 20) + 10;
+  const H = pdf.internal.pageSize.getHeight();
+  if (y + 44 > H - 14) {
+    pdf.addPage();
+    y = 20;
+  }
+  // The closing block: received by the company (never the name of the user who recorded it), with the
+  // company seal and the director's signature.
+  const company = data.company.legal_name || data.company.name;
+  pdf.setDrawColor(...LINE);
+  pdf.setFillColor(...PAPER);
+  pdf.setLineWidth(0.3);
+  pdf.roundedRect(14, y, W - 28, 40, 2, 2, "FD");
+  pdf.setFont(font, "bold");
+  pdf.setFontSize(8);
+  pdf.setTextColor(...GREEN2);
+  pdf.text("RECEIVED BY", 19, y + 8);
+  pdf.setFontSize(11);
   pdf.setTextColor(...INK);
-  pdf.text(`Received with thanks${data.receivedBy ? ` by ${data.receivedBy}` : ""}.`, 14, y);
-  pdf.line(W - 74, y + 16, W - 14, y + 16);
-  pdf.setFontSize(7.5);
+  pdf.text(pdf.splitTextToSize(company, 78) as string[], 19, y + 14);
+  pdf.setFont(font, "normal");
+  pdf.setFontSize(8.5);
   pdf.setTextColor(...QUIET);
-  pdf.text("Authorised signature", W - 74, y + 20);
-  footer(pdf, font, `Receipt ${p.receipt_number ?? ""} · ${data.company.legal_name || data.company.name} · Generated by Accounts · ${dmy(today)}`);
+  pdf.text(pdf.splitTextToSize(`${money(p.amount, p.currency)} received with thanks on ${dmy(p.payment_date)}.`, 78) as string[], 19, y + 26);
+  const sx = W - 74;
+  drawSeal(pdf, data.signer?.seal, sx - 32, y + 5, 30);
+  if (data.signer?.signature) {
+    try {
+      const { w, h } = fit(pdf, data.signer.signature, 54, 16);
+      pdf.addImage(data.signer.signature, imageFormat(data.signer.signature), sx, y + 27 - h, w, h);
+    } catch {
+      // A signature that cannot be read is left off.
+    }
+  }
+  pdf.setDrawColor(...QUIET);
+  pdf.setLineWidth(0.2);
+  pdf.line(sx, y + 28, W - 19, y + 28);
+  pdf.setFontSize(7.5);
+  if (data.signer?.name) {
+    pdf.setFont(font, "bold");
+    pdf.setTextColor(...INK);
+    pdf.text(data.signer.name, sx, y + 32);
+    pdf.setFont(font, "normal");
+    pdf.setTextColor(...QUIET);
+    pdf.text(`For ${company}`, sx, y + 36);
+  } else {
+    pdf.setTextColor(...QUIET);
+    pdf.text(`Authorised signature, ${company}`, sx, y + 32, { maxWidth: W - 19 - sx });
+  }
+  footer(pdf, font, `Receipt ${p.receipt_number ?? ""} · Received by ${company} · Generated by Accounts · ${dmy(today)}`);
   return pdf.output("arraybuffer");
 }
 

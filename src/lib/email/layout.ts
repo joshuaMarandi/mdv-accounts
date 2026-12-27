@@ -4,6 +4,8 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 /** Where the company logo goes; the mailer puts the logo there (inline image) or empties it. */
 export const LOGO_SLOT = "<!--company-logo-->";
+/** Where the company name goes when the message does not name it; the mailer fills it in from the settings. */
+export const COMPANY_SLOT = "<!--company-name-->";
 
 export type EmailButton = { label: string; url: string; tone?: "primary" | "danger" | "outline" };
 
@@ -25,7 +27,7 @@ export function brandedEmail({
   buttons,
   note,
   details,
-  brand = "MDV Vehicle Fleet Limited",
+  brand,
 }: {
   heading: string;
   greeting: string;
@@ -33,16 +35,20 @@ export function brandedEmail({
   button?: { label: string; url: string };
   buttons?: EmailButton[];
   note?: string;
-  /** A small block of facts after the opening lines, one per line ("Quotation amount", "TZS 7,000,000"). */
-  details?: [string, string][];
-  /** The company name shown in the header. */
+  /** A small block of facts after the opening lines, one per line ("Total", "TZS 7,000,000"); a list for several values. */
+  details?: [string, string | string[]][];
+  /** The company name shown in the header (from the settings when not given). */
   brand?: string;
 }) {
   const all: EmailButton[] = [...(button ? [{ ...button, tone: "primary" as const }] : []), ...(buttons ?? [])];
   const para = (p: string) => `<p style="margin:0 0 14px;font-size:15px;line-height:22px;color:#17211e">${esc(p)}</p>`;
   const facts = details?.length
     ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 16px;background:#f4f3ee;border-radius:10px;width:100%"><tr><td style="padding:12px 16px">${details
-        .map(([k, v]) => `<p style="margin:0 0 4px;font-size:15px;line-height:22px;color:#17211e"><span style="color:#55625e">${esc(k)}:</span> <strong>${esc(v)}</strong></p>`)
+        .map(([k, v]) =>
+          Array.isArray(v)
+            ? `<p style="margin:0 0 2px;font-size:15px;line-height:22px;color:#55625e">${esc(k)}:</p><ul style="margin:0 0 6px;padding-left:20px">${v.map((x) => `<li style="font-size:15px;line-height:22px;color:#17211e;font-weight:700">${esc(x)}</li>`).join("")}</ul>`
+            : `<p style="margin:0 0 4px;font-size:15px;line-height:22px;color:#17211e"><span style="color:#55625e">${esc(k)}:</span> <strong>${esc(v)}</strong></p>`,
+        )
         .join("")}</td></tr></table>`
     : "";
   // The first paragraph, then the details block, then the rest.
@@ -59,14 +65,14 @@ export function brandedEmail({
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f3ee;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #dddcd4;border-radius:14px;overflow:hidden">
 <tr><td style="background:#0f3d34;height:4px;line-height:4px;font-size:0">&nbsp;</td></tr>
-<tr><td style="padding:20px 24px 14px;border-bottom:1.5px solid #0f5c4d">${LOGO_SLOT}<span style="font-size:17px;font-weight:700;color:#17211e">${esc(brand)}</span></td></tr>
+<tr><td style="padding:20px 24px 14px;border-bottom:1.5px solid #0f5c4d">${LOGO_SLOT}<span style="font-size:17px;font-weight:700;color:#17211e">${brand ? esc(brand) : COMPANY_SLOT}</span></td></tr>
 <tr><td style="padding:24px">
 <h1 style="margin:0 0 14px;font-size:20px;line-height:26px;color:#0f3d34">${esc(heading)}</h1>
 <p style="margin:0 0 14px;font-size:15px;color:#17211e">${esc(greeting)}</p>
 ${body}${cta}
 ${note ? `<p style="margin:0;font-size:12px;line-height:18px;color:#55625e">${esc(note)}</p>` : ""}
 </td></tr></table>
-<p style="margin:14px 0 0;font-size:12px;color:#969e9b">MDV Vehicle Fleet Limited, Dar es Salaam</p>
+<p style="margin:14px 0 0;font-size:12px;color:#969e9b">${brand ? esc(brand) : COMPANY_SLOT}, Dar es Salaam</p>
 </td></tr></table></body></html>`;
   const text = [
     heading,
@@ -74,7 +80,7 @@ ${note ? `<p style="margin:0;font-size:12px;line-height:18px;color:#55625e">${es
     greeting,
     "",
     ...paragraphs.slice(0, 1),
-    ...(details?.length ? ["", ...details.map(([k, v]) => `${k}: ${v}`), ""] : []),
+    ...(details?.length ? ["", ...details.flatMap(([k, v]) => (Array.isArray(v) ? [`${k}:`, ...v.map((x) => `- ${x}`)] : [`${k}: ${v}`])), ""] : []),
     ...paragraphs.slice(1),
     ...all.flatMap((b) => ["", `${b.label}: ${b.url}`]),
     ...(note ? ["", note] : []),

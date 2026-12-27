@@ -20,7 +20,7 @@ on conflict (key) do update set parent_key = excluded.parent_key, name = exclude
 -- The company
 -- ---------------------------------------------------------------------------
 insert into public.companies (id, name, legal_name, city, country, base_currency, vat_rate)
-values ('a0000000-0000-4000-8000-000000000001', 'MDV', 'MDV Company Limited', 'Dar es Salaam', 'Tanzania', 'TZS', 18)
+values ('a0000000-0000-4000-8000-000000000001', 'MDV', 'MDV Vehicle Fleet Company Limited', 'Dar es Salaam', 'Tanzania', 'TZS', 18)
 on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------------

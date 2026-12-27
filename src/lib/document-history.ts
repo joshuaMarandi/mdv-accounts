@@ -70,6 +70,8 @@ export function describeEvent(
         text: d.by === "staff" ? `Rejected by ${str(d.name) ?? ctx.customer}, recorded by ${who}` : `Rejected by ${who}${rev}`,
         detail: str(d.reason) ? `Reason: ${str(d.reason)}` : undefined,
       };
+    case "received":
+      return { text: `${who} confirmed receipt of the ${label}` };
     case "revised":
       return { text: `${who} changed it to Rev ${String(d.revision ?? "")} to send again`, detail: str(d.reason) ? `Rejected because: ${str(d.reason)}` : undefined };
     case "converted": {

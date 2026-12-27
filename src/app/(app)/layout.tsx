@@ -4,6 +4,7 @@ import { AppSidebar } from "@/components/shell/app-sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { PageTitleProvider } from "@/components/shell/page-title";
 import { HeaderToolsProvider } from "@/components/shell/header-tools";
+import { ActivityToasts } from "@/components/shell/activity-toasts";
 import { requireSession } from "@/lib/auth/session";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
@@ -26,6 +27,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <PageTitleProvider>
         <HeaderToolsProvider>
         <SidebarProvider>
+          <ActivityToasts />
           <AppSidebar />
           <SidebarInset className="min-w-0">
             <Topbar />

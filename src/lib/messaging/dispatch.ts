@@ -6,7 +6,7 @@ import { documentPdf } from "@/lib/pdf/documents";
 import { buildReceiptPdf, buildStatementPdf, type StatementRow } from "@/lib/data/payments";
 import { loadDocData } from "@/lib/data/documents";
 import { todayISO } from "@/lib/utils";
-import { quotationCreatedMessage, quotationRejectedMessage } from "@/lib/messaging/templates";
+import { customerResponseMessage, quotationCreatedMessage } from "@/lib/messaging/templates";
 
 type Row = { id: string; company_id: string; channel: "email" | "sms"; recipient: string; template: string; subject: string | null; body_text: string | null; document_id: string | null; payment_id: string | null; data: Record<string, unknown>; attempts: number };
 
@@ -35,26 +35,39 @@ async function attachmentFor(row: Row): Promise<MailAttachment | null> {
   return null;
 }
 
-/** Messages the database queues without a body of its own (new quotation, quotation rejected): written now. */
+const RESPONSES: Record<string, "accepted" | "rejected" | "received"> = { quotation_accepted: "accepted", quotation_rejected: "rejected", invoice_received: "received" };
+
+/** Messages the database queues without a body of its own (new quotation, customer responses): written now. */
 async function renderSystem(row: Row): Promise<{ subject: string; html: string; text: string } | null> {
-  if ((row.template !== "quotation_created" && row.template !== "quotation_rejected") || !row.document_id || row.data.html) return null;
+  if ((row.template !== "quotation_created" && !RESPONSES[row.template]) || !row.document_id || row.data.html) return null;
   const admin = createAdminClient();
   const { data: d } = await admin
     .from("documents")
-    .select("id, number, revision, total, currency, subject, created_by, customer:customers(name), company:companies(name, legal_name)")
+    .select("id, type, number, revision, total, currency, subject, created_by, customer:customers(name), company:companies(name, legal_name)")
     .eq("id", row.document_id)
     .maybeSingle();
-  const doc = d as unknown as { id: string; number: string | null; revision: number; total: number; currency: string; subject: string | null; created_by: string | null; customer: { name: string } | null; company: { name: string; legal_name: string | null } | null } | null;
+  const doc = d as unknown as { id: string; type: string; number: string | null; revision: number; total: number; currency: string; subject: string | null; created_by: string | null; customer: { name: string } | null; company: { name: string; legal_name: string | null } | null } | null;
   if (!doc) return null;
-  const url = base() ? `${base()}/sales/quotations/${doc.id}` : null;
+  const url = base() ? `${base()}/sales/${doc.type === "invoice" ? "invoices" : "quotations"}/${doc.id}` : null;
   const company = doc.company?.legal_name || doc.company?.name || "MDV";
   const customerName = doc.customer?.name ?? "a customer";
   if (row.template === "quotation_created") {
     const { data: who } = doc.created_by ? await admin.from("profiles").select("full_name").eq("id", doc.created_by).maybeSingle() : { data: null };
     return quotationCreatedMessage({ company, customerName, createdBy: (who as { full_name: string } | null)?.full_name ?? null, total: Number(doc.total), currency: doc.currency, url, subject: doc.subject });
   }
-  const label = `Quotation ${doc.number ?? ""}${doc.revision > 1 ? ` (Rev ${doc.revision})` : ""}`.trim();
-  return quotationRejectedMessage({ company, label, customerName, by: (row.data.name as string | undefined) ?? null, reason: String(row.data.reason ?? ""), owner: (row.data.owner as string | undefined) ?? null, url });
+  const label =
+    (row.data.label as string | undefined) ??
+    (doc.type === "invoice" ? `Invoice ${doc.number ?? ""}` : `Quotation ${doc.number ?? ""}${doc.revision > 1 ? ` (Rev ${doc.revision})` : ""}`).trim();
+  return customerResponseMessage({
+    company,
+    action: RESPONSES[row.template]!,
+    label,
+    customerName: (row.data.customer as string | undefined) ?? customerName,
+    by: (row.data.name as string | undefined) ?? null,
+    reason: (row.data.reason as string | undefined) ?? null,
+    owner: (row.data.owner as string | undefined) ?? null,
+    url,
+  });
 }
 
 /** Sends what is waiting in the outbox (and retries failures, up to 5 times). Returns counts. */

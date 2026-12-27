@@ -89,7 +89,7 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
       ) : null}
       {doc.type === "quotation" && doc.status === "sent" && can.edit ? (
         <>
-          <Button variant="outline" className="h-10" disabled={busy} onClick={() => run(markDocument(doc.id, doc.type, "accepted"), "Marked accepted. A draft invoice was made.")}>
+          <Button variant="outline" className="h-10" disabled={busy} onClick={() => run(markDocument(doc.id, doc.type, "accepted"), "Done")}>
             <Check /> Accepted
           </Button>
           <Button variant="outline" className="h-10" disabled={busy} onClick={() => setMode("decline")}>
@@ -188,13 +188,13 @@ export function DocumentActions({ doc, can, emails, phones }: { doc: ActionDoc; 
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <SendDialog open={mode === "send" || mode === "remind"} reminder={mode === "remind"} onClose={() => setMode(null)} doc={doc} title={mode === "remind" ? "Send a reminder" : `${sendLabel} ${kind.label.toLowerCase()}`} emails={emails} phones={phones} busy={busy} onSend={(o) => run(sendDocument(doc.id, { ...o, reminder: mode === "remind" }), mode === "remind" ? "Reminder on its way" : draft ? `${kind.label} ${doc.type === "credit_note" ? "approved" : doc.type === "delivery_note" ? "issued" : "sent"}` : "Sent again", (d) => {
+      <SendDialog open={mode === "send" || mode === "remind"} reminder={mode === "remind"} onClose={() => setMode(null)} doc={doc} title={mode === "remind" ? "Send a reminder" : `${sendLabel} ${kind.label.toLowerCase()}`} emails={emails} phones={phones} busy={busy} onSend={(o) => run(sendDocument(doc.id, { ...o, reminder: mode === "remind" }), mode === "remind" ? "Reminder on its way" : draft ? doc.type === "credit_note" ? "Done" : `${kind.label} ${doc.type === "delivery_note" ? "issued" : "sent"}` : "Sent again", (d) => {
         if (d.queued) toast.info(`${d.queued} message${d.queued > 1 ? "s" : ""} going out.`);
         router.refresh();
       })} />
       <ReasonDialog open={mode === "deliver"} title="Delivered" description="Who received the goods (name and position)." label="Received by" onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(markDocument(doc.id, doc.type, "delivered", { received_by: text }), "Marked delivered")} />
       <ReasonDialog open={mode === "void"} title={`Void ${doc.number ?? ""}`} description="The document keeps its number and shows VOID. This cannot be undone." label="Reason" danger onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(voidDocument(doc.id, doc.type, text), "Voided")} />
-      <ReasonDialog open={mode === "decline"} title="Rejected" description="Why the customer rejected it. It shows on the quotation, under its stamp and in its history." label="Reason" danger onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(markDocument(doc.id, doc.type, "declined", { reason: text }), "Marked rejected.")} />
+      <ReasonDialog open={mode === "decline"} title="Rejected" description="Why the customer rejected it. It shows on the quotation, under its stamp and in its history." label="Reason" danger onClose={() => setMode(null)} busy={busy} onSubmit={(text) => run(markDocument(doc.id, doc.type, "declined", { reason: text }), "Done")} />
       <ConfirmDialog
         open={mode === "revise"}
         onOpenChange={(o) => !o && setMode(null)}

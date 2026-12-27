@@ -1,5 +1,5 @@
 import "server-only";
-import { brandedEmail } from "@/lib/email/layout";
+import { brandedEmail, type EmailButton } from "@/lib/email/layout";
 import { KINDS, money, slugFor } from "@/lib/sales";
 
 type Lang = "en" | "sw";
@@ -8,18 +8,36 @@ const dmy = (iso: string | null | undefined) =>
 
 const SW_LABEL: Record<string, string> = { quotation: "Nukuu ya bei (proforma)", invoice: "Ankara", delivery_note: "Hati ya kupokea mzigo", credit_note: "Hati ya punguzo" };
 
+/** "William" from "William Laizer" (titles such as Mr or Dr skipped); null when there is no name. */
+export function firstName(name: string | null | undefined): string | null {
+  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  const first = words.find((w) => !/^(mr|mrs|ms|miss|dr|eng|prof|bi|bw)\.?$/i.test(w));
+  return first ? first.replace(/[,.;:]+$/, "") : null;
+}
+
+/** The purposes of a document from its "For" field: several are separated by new lines or semicolons. */
+export function purposesOf(subject: string | null | undefined): string[] {
+  return (subject ?? "")
+    .split(/[\n;]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
 /**
- * Email (and SMS) for a document sent to the customer, in English or Swahili. A quotation: the PDF is
- * attached; the details block shows "Quotation amount: TZS ..." with "Valid until" on the next line; then
- * the line asking for feedback and two buttons, Accept and Reject (the recipient's own link).
+ * Email (and SMS) for a document sent to the customer, in English or Swahili, with the PDF attached.
+ * "Dear William," (the contact's first name, the personal customer's, else "Dear Customer,"), one line
+ * asking for a review, then Total, For and Valid until (or Due date), then the buttons: Accept and Reject
+ * on a quotation, Received on an invoice (each recipient's own link, no sign-in).
  */
 export function documentMessage(p: {
   lang: Lang;
   type: string;
   number: string;
   customerName: string;
-  /** Who this copy is for (a contact person); the greeting uses it. */
+  /** Who this copy is for (a contact person). */
   recipientName?: string | null;
+  /** The first name for the greeting; "Customer" when null. */
+  firstName?: string | null;
   company: string;
   total: number;
   balance: number;
@@ -27,72 +45,71 @@ export function documentMessage(p: {
   dueDate: string | null;
   validUntil: string | null;
   url: string | null;
+  /** What the document is for (one or several). */
+  purposes?: string[];
   note?: string;
   reminder?: boolean;
-  /** A quotation's Accept and Reject pages (no sign-in needed), for this recipient. */
+  /** A quotation's Accept and Reject page (no sign-in needed), for this recipient. */
   respondUrl?: string | null;
+  /** An invoice's Received page (no sign-in needed), for this recipient. */
+  receivedUrl?: string | null;
   revision?: number;
 }) {
   const label = KINDS[slugFor(p.type)].label;
   const rev = p.revision && p.revision > 1 ? ` (Rev ${p.revision})` : "";
-  const amount = money(p.type === "invoice" ? p.balance : p.total, p.currency);
-  const who = p.recipientName?.trim() || p.customerName;
-  if (p.lang === "sw") {
-    const name = SW_LABEL[p.type] ?? label;
-    const details: [string, string][] =
-      p.type === "quotation"
-        ? [["Kiasi cha nukuu", amount], ...(p.validUntil ? [["Inatumika hadi", dmy(p.validUntil)] as [string, string]] : [])]
-        : p.type === "invoice"
-          ? [["Kiasi cha kulipa", amount], ...(p.dueDate ? [["Lipa kabla ya", dmy(p.dueDate)] as [string, string]] : [])]
-          : [];
-    const lines = [
-      p.reminder ? `Tunakukumbusha ${name.toLowerCase()} ${p.number}.` : `Tafadhali pokea ${name.toLowerCase()} ${p.number} kutoka ${p.company}.`,
-      ...(p.note ? [p.note] : []),
-      p.respondUrl ? "PDF imeambatishwa. Tafadhali tumia vitufe hapa chini kutujulisha kama unakubali au unakataa." : "PDF imeambatishwa. Unaweza pia kuiona mtandaoni kwa kitufe hapa chini.",
-    ];
-    const mail = brandedEmail({
-      brand: p.company,
-      heading: `${name} ${p.number}${rev}`,
-      greeting: `Habari ${who},`,
-      paragraphs: lines,
-      details,
-      buttons: p.respondUrl
-        ? [{ label: "Kubali", url: `${p.respondUrl}?answer=accept`, tone: "primary" }, { label: "Kataa", url: `${p.respondUrl}?answer=reject`, tone: "danger" }]
-        : p.url ? [{ label: "Angalia hati", url: `${p.url}?via=email`, tone: "primary" }] : [],
-      note: `Imetumwa na ${p.company}.`,
-    });
-    return {
-      subject: `${p.reminder ? "Kumbusho: " : ""}${name} ${p.number}${rev} kutoka ${p.company}`,
-      ...mail,
-      sms: `${p.company}: ${name} ${p.number}, ${amount}${p.type === "invoice" && p.dueDate ? `, lipa kabla ya ${dmy(p.dueDate)}` : ""}.${p.url ? ` ${p.url}` : ""}`,
-    };
-  }
-  const details: [string, string][] =
+  const amount = money(p.type === "invoice" && p.reminder ? p.balance : p.total, p.currency);
+  const purposes = p.purposes ?? [];
+  const forValue: string | string[] | null = purposes.length === 0 ? null : purposes.length === 1 ? purposes[0]! : purposes;
+  const sw = p.lang === "sw";
+  const name = sw ? (SW_LABEL[p.type] ?? label) : label;
+  const doc = `${name.toLowerCase()} ${p.number}${rev}`;
+  const greeting = sw ? `Mpendwa ${p.firstName || "Mteja"},` : `Dear ${p.firstName || "Customer"},`;
+  const ask =
     p.type === "quotation"
-      ? [["Quotation amount", amount], ...(p.validUntil ? [["Valid until", dmy(p.validUntil)] as [string, string]] : [])]
+      ? sw
+        ? `Tafadhali pitia ${doc} kutoka ${p.company} na utumie kitufe hapa chini kutupa maoni yako.`
+        : `Please review ${doc} from ${p.company} and use the button below to share your feedback.`
       : p.type === "invoice"
-        ? [["Amount due", amount], ...(p.dueDate ? [["Due date", dmy(p.dueDate)] as [string, string]] : [])]
+        ? sw
+          ? `Tafadhali pitia ${doc} kutoka ${p.company} na utumie kitufe hapa chini kuthibitisha kuwa umeipokea.`
+          : `Please review ${doc} from ${p.company} and use the button below to acknowledge receipt.`
+        : sw
+          ? `Tafadhali pokea ${doc} kutoka ${p.company}.`
+          : `Please find ${doc} from ${p.company}.`;
+  const details: [string, string | string[]][] =
+    p.type === "quotation" || p.type === "invoice"
+      ? [
+          [sw ? (p.type === "invoice" && p.reminder ? "Kiasi kinachodaiwa" : "Jumla") : p.type === "invoice" && p.reminder ? "Balance due" : "Total", amount],
+          ...(forValue ? [[sw ? "Kwa ajili ya" : "For", forValue] as [string, string | string[]]] : []),
+          ...(p.type === "quotation" && p.validUntil ? [[sw ? "Inatumika hadi" : "Valid until", dmy(p.validUntil)] as [string, string]] : []),
+          ...(p.type === "invoice" && p.dueDate ? [[sw ? "Lipa kabla ya" : "Due date", dmy(p.dueDate)] as [string, string]] : []),
+        ]
+      : [];
+  const lines = [...(p.reminder ? [sw ? `Huu ni ukumbusho kuhusu ${doc}.` : `This is a reminder about ${doc}.`] : []), ask, ...(p.note ? [p.note] : [])];
+  const buttons: EmailButton[] = p.respondUrl
+    ? [
+        { label: sw ? "Kubali" : "Accept", url: `${p.respondUrl}?answer=accept`, tone: "primary" },
+        { label: sw ? "Kataa" : "Reject", url: `${p.respondUrl}?answer=reject`, tone: "danger" },
+      ]
+    : p.receivedUrl
+      ? [{ label: sw ? "Nimepokea" : "Received", url: p.receivedUrl, tone: "primary" }]
+      : p.url
+        ? [{ label: sw ? "Angalia hati" : `View the ${label.toLowerCase()}`, url: `${p.url}?via=email`, tone: "primary" }]
         : [];
-  const lines = [
-    p.reminder ? `This is a reminder about ${label.toLowerCase()} ${p.number}.` : `Please find ${label.toLowerCase()} ${p.number} from ${p.company}.`,
-    ...(p.note ? [p.note] : []),
-    p.respondUrl ? "PDF is attached. Please use the button below to communicate your acceptance or rejection feedback." : "The PDF is attached. You can also view it online with the button below.",
-  ];
   const mail = brandedEmail({
     brand: p.company,
-    heading: `${label} ${p.number}${rev}`,
-    greeting: `Hello ${who},`,
+    heading: `${name} ${p.number}${rev}`,
+    greeting,
     paragraphs: lines,
     details,
-    buttons: p.respondUrl
-      ? [{ label: "Accept", url: `${p.respondUrl}?answer=accept`, tone: "primary" }, { label: "Reject", url: `${p.respondUrl}?answer=reject`, tone: "danger" }]
-      : p.url ? [{ label: `View the ${label.toLowerCase()}`, url: `${p.url}?via=email`, tone: "primary" }] : [],
-    note: `Sent by ${p.company}.`,
+    buttons,
+    note: sw ? `PDF imeambatishwa. Imetumwa na ${p.company}.` : `The PDF is attached. Sent by ${p.company}.`,
   });
+  const dueSms = p.type === "invoice" && p.dueDate ? (sw ? `, lipa kabla ya ${dmy(p.dueDate)}` : `, due ${dmy(p.dueDate)}`) : "";
   return {
-    subject: `${p.reminder ? "Reminder: " : ""}${label} ${p.number}${rev} from ${p.company}`,
+    subject: sw ? `${p.reminder ? "Kumbusho: " : ""}${name} ${p.number}${rev} kutoka ${p.company}` : `${p.reminder ? "Reminder: " : ""}${label} ${p.number}${rev} from ${p.company}`,
     ...mail,
-    sms: `${p.company}: ${label} ${p.number}, ${amount}${p.type === "invoice" && p.dueDate ? `, due ${dmy(p.dueDate)}` : ""}.${p.url ? ` ${p.url}` : ""}`,
+    sms: `${p.company}: ${name} ${p.number}, ${amount}${dueSms}.${p.url ? ` ${p.url}` : ""}`,
   };
 }
 
@@ -135,15 +152,38 @@ export function quotationCreatedMessage(p: { company: string; customerName: stri
   return { subject: `New quotation for ${p.customerName}`, ...mail };
 }
 
-/** To the quotation's owner when the customer rejects it, with the reason. */
-export function quotationRejectedMessage(p: { company: string; label: string; customerName: string; by: string | null; reason: string; owner: string | null; url: string | null }) {
+/**
+ * To the responsible people (the document's creator and those chosen in the settings) when a customer
+ * accepts or rejects a quotation, or confirms an invoice was received. Names the customer and the
+ * document; a rejection carries the reason.
+ */
+export function customerResponseMessage(p: {
+  company: string;
+  action: "accepted" | "rejected" | "received";
+  label: string;
+  customerName: string;
+  by: string | null;
+  reason?: string | null;
+  owner: string | null;
+  url: string | null;
+}) {
+  const who = p.by && p.by !== p.customerName ? `${p.by} (${p.customerName})` : p.customerName;
+  const doc = p.label.charAt(0).toLowerCase() + p.label.slice(1);
+  const heading = p.action === "received" ? `${p.label}: receipt confirmed` : `${p.label} was ${p.action}`;
+  const first = p.action === "received" ? `${who} confirmed receipt of ${doc}.` : `${who} ${p.action} ${doc}.`;
+  const rest =
+    p.action === "rejected"
+      ? [`Reason: ${p.reason ?? ""}`, "You can revise it and send it again as the next revision, with the same number."]
+      : p.action === "accepted"
+        ? ["A draft invoice was made from it. Check it and send it."]
+        : [];
   const mail = brandedEmail({
     brand: p.company,
-    heading: `${p.label} was rejected`,
-    greeting: `Hello ${p.owner ?? ""}`.trim() + ",",
-    paragraphs: [`${p.by ? `${p.by} (${p.customerName})` : p.customerName} rejected ${p.label.toLowerCase()}.`, `Reason: ${p.reason}`, "You can revise it and send it again as the next revision, with the same number."],
-    buttons: p.url ? [{ label: "Open the quotation", url: p.url, tone: "primary" }] : [],
+    heading,
+    greeting: `Dear ${firstName(p.owner) ?? "colleague"},`,
+    paragraphs: [first, ...rest],
+    buttons: p.url ? [{ label: p.action === "received" ? "Open the invoice" : "Open the quotation", url: p.url, tone: "primary" }] : [],
     note: "Sent by Accounts.",
   });
-  return { subject: `${p.label} was rejected`, ...mail };
+  return { subject: heading, ...mail };
 }

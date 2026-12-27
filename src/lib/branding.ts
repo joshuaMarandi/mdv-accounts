@@ -14,8 +14,6 @@ export type CompanyBrand = {
 };
 
 export const SYSTEM_NAME = "Accounts";
-/** The company that owns the app, shown under the app name on the sidebar, landing and sign-in pages. */
-export const OWNER_NAME = "MDV Vehicle Fleet Limited";
 
 export function brandLines(b: CompanyBrand | null): string[] {
   if (!b) return [];

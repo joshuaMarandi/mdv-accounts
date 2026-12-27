@@ -228,8 +228,9 @@ export function DocumentEditor({
           </>
         ) : null}
         <Field className="md:col-span-3">
-          <FieldLabel htmlFor="subject">Subject</FieldLabel>
+          <FieldLabel htmlFor="subject">Purpose (for)</FieldLabel>
           <Input id="subject" value={doc.subject ?? ""} onChange={(e) => set("subject", e.target.value)} placeholder="For example: FMS subscription, January to December 2027" />
+          <FieldDescription>Shown as &quot;For&quot; in the email. Separate several purposes with a semicolon (;).</FieldDescription>
         </Field>
       </section>
 

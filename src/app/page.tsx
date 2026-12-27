@@ -2,7 +2,8 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LandingStory } from "@/components/landing/landing-story";
-import { OWNER_NAME, SYSTEM_NAME } from "@/lib/branding";
+import { SYSTEM_NAME } from "@/lib/branding";
+import { companyDisplayName } from "@/lib/owner-name";
 
 const APPS = [
   { name: "FMS", line: "Fleet subscriptions, invoiced on schedule" },
@@ -12,7 +13,8 @@ const APPS = [
 ];
 
 /** Public landing page: the 3D ledger story on the brand green, the connected apps, then sign in. */
-export default function LandingPage() {
+export default async function LandingPage() {
+  const OWNER_NAME = await companyDisplayName();
   return (
     <div className="min-h-svh bg-[#0f3d34] text-white">
       <header className="sticky top-0 z-30 h-16 border-b border-white/10 bg-[#0f3d34]/90 backdrop-blur">

@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rpc } from "@/lib/rpc";
 import { appUrl } from "@/lib/app-url";
 import { loadDocData } from "@/lib/data/documents";
-import { documentMessage } from "@/lib/messaging/templates";
+import { documentMessage, firstName, purposesOf } from "@/lib/messaging/templates";
 import { dispatchOutbox } from "@/lib/messaging/dispatch";
 import { normalizePhone } from "@/lib/sms/kilakona";
 import type { ActionResult } from "@/lib/actions";
@@ -41,6 +41,8 @@ const refresh = (type: string, id?: string) => {
 };
 
 const actionUrl = (base: string, token: string | null | undefined) => (token ? `${base}/q/${token}` : null);
+/** An invoice's "Received" page for one recipient (no sign-in). */
+const receivedUrl = (base: string, token: string | null | undefined) => (token ? `${base}/r/${token}` : null);
 
 /** Sends the outbox right after the response, so the customer gets the email within seconds. */
 function sendSoon() {
@@ -93,17 +95,23 @@ export async function sendDocument(id: string, opts: { emails: string[]; phones:
   const base = await appUrl();
   const data = await loadDocData(supabase, id, base);
   if (!data) return { ok: false, error: "The document could not be read." };
-  const { data: cust } = await supabase.from("customers").select("language").eq("id", cur.customer_id).maybeSingle();
+  const { data: cust } = await supabase.from("customers").select("language, kind").eq("id", cur.customer_id).maybeSingle();
   const lang = ((cust as { language?: string } | null)?.language as "en" | "sw") ?? "en";
+  const personal = (cust as { kind?: string } | null)?.kind === "person";
   const answerable = data.document.type === "quotation" && data.document.status === "sent" && !!base;
-  const message = (recipientName: string | null, respondUrl: string | null) =>
+  const receivable = data.document.type === "invoice" && ["sent", "partly_paid", "paid"].includes(data.document.status) && !!base;
+  // "Dear William,": the contact's first name; a personal customer's own; else "Dear Customer,".
+  const greetName = (r: DocRecipient | null) => (r?.contact_id ? firstName(r.name) : personal ? firstName(data.customer.name) : null);
+  const message = (r: DocRecipient | null, respondUrl: string | null, received: string | null = null) =>
     documentMessage({
       lang,
       type: data.document.type,
       number: issued.data.number,
       customerName: data.customer.name,
-      recipientName,
+      recipientName: r?.name ?? null,
+      firstName: greetName(r),
       company: data.company.legal_name || data.company.name,
+      purposes: purposesOf(data.document.subject),
       total: Number(data.document.total),
       balance: Number(data.document.balance),
       currency: data.document.currency,
@@ -113,6 +121,7 @@ export async function sendDocument(id: string, opts: { emails: string[]; phones:
       note: opts.note?.trim() || undefined,
       reminder: opts.reminder,
       respondUrl,
+      receivedUrl: received,
       revision: Number(issued.data.revision ?? data.document.revision ?? 1),
     });
   let queued = 0;
@@ -125,7 +134,14 @@ export async function sendDocument(id: string, opts: { emails: string[]; phones:
       if (!token.ok) return token;
       respondUrl = actionUrl(base!, token.data);
     }
-    const msg = message(r.name, respondUrl);
+    // Each recipient of an invoice gets their own "Received" link.
+    let received: string | null = null;
+    if (receivable) {
+      const token = await rpc<string>("invoice_recipient", { p_document: id, p_email: email, p_name: r.name, p_contact: r.contact_id });
+      if (!token.ok) return token;
+      received = receivedUrl(base!, token.data);
+    }
+    const msg = message(r, respondUrl, received);
     const q = await rpc("queue_message", { p_document: id, p_channel: "email", p_recipient: email, p_template: opts.reminder ? "document_reminder" : "document", p_subject: msg.subject, p_body: msg.text, p_data: { html: msg.html } });
     if (!q.ok) return q;
     queued++;

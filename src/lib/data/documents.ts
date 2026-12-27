@@ -14,9 +14,9 @@ export async function loadDocData(supabase: SupabaseClient, id: string, base: st
     supabase.from("companies").select("id, name, legal_name, tin, vrn, address, city, country, phone, email, website, logo_url, settings").eq("id", doc.company_id).maybeSingle(),
     doc.source_document_id ? supabase.from("documents").select("type, number").eq("id", doc.source_document_id).maybeSingle() : Promise.resolve({ data: null }),
     // The one signature on documents: the director's, from the company settings.
-    supabase.from("company_director").select("name, signature_image").eq("company_id", doc.company_id).maybeSingle(),
+    supabase.from("company_director").select("name, signature_image, seal_image").eq("company_id", doc.company_id).maybeSingle(),
   ]);
-  const sg = signer as { name: string | null; signature_image: string | null } | null;
+  const sg = signer as { name: string | null; signature_image: string | null; seal_image: string | null } | null;
   const { settings, ...co } = (company ?? {}) as DocData["company"] & { settings?: { payment_details?: string } };
   const s = settings ?? {};
   const pr = project as { id: string; code: string; name: string; logo_url: string | null } | null;
@@ -28,7 +28,8 @@ export async function loadDocData(supabase: SupabaseClient, id: string, base: st
     project: pr ? { code: pr.code, name: pr.name } : null,
     company: withProjectLogo({ ...(co as DocData["company"]), payment_details: s.payment_details ?? null }, pr),
     source: (source.data ?? null) as DocData["source"],
-    signer: sg ? { name: sg.name, job_title: null, signature: sg.signature_image, signed_at: null } : null,
+    // The company seal goes next to the signature on invoices only.
+    signer: sg ? { name: sg.name, job_title: null, signature: sg.signature_image, signed_at: null, seal: doc.type === "invoice" ? sg.seal_image : null } : null,
     publicUrl: doc.public_token && base ? `${base}/p/${doc.public_token}` : null,
   };
 }

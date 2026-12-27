@@ -155,9 +155,8 @@ export function RequestButtons({ id, status, canFm, canFinal, canPay, accounts }
       toast.error(res.error);
       return false;
     }
-    toast.success(
-      approve ? (res.data === "approved" ? (status === "awaiting_ceo" ? "Approved. The funds moved between the projects; ready to pay." : "Approved: ready to pay.") : "Approved; it goes to the director.") : status === "awaiting_ceo" ? "Rejected. No money moved." : "Rejected.",
-    );
+    // Only a short confirmation for the one who acted; the others get a pop-up with the name.
+    toast.success("Done");
     router.refresh();
     return true;
   };
