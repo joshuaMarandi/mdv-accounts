@@ -9,10 +9,11 @@ import { imageFileToPngDataUrl } from "@/lib/image";
 import { saveCompanySeal } from "./actions";
 
 /**
- * The company seal (muhuri): an image, best a PNG with a transparent background. Printed next to the
- * director's signature on invoices and receipts. Separate from the status stamp.
+ * The company seal (muhuri). The system draws it with each document's own date in red; a seal image
+ * can be uploaded instead, but then it is printed as it is, so it should have no date on it.
+ * Printed next to the director's signature on invoices and receipts. Separate from the status stamp.
  */
-export function CompanySeal({ initialImage, canEdit }: { initialImage: string | null; canEdit: boolean }) {
+export function CompanySeal({ initialImage, drawn, canEdit }: { initialImage: string | null; drawn: string; canEdit: boolean }) {
   const input = React.useRef<HTMLInputElement>(null);
   const [image, setImage] = React.useState(initialImage);
   const [busy, setBusy] = React.useState(false);
@@ -44,7 +45,7 @@ export function CompanySeal({ initialImage, canEdit }: { initialImage: string | 
           // eslint-disable-next-line @next/next/no-img-element -- the saved seal
           <img src={image} alt="Company seal" className="max-h-full max-w-full object-contain" />
         ) : (
-          <span className="px-2 text-center text-xs text-muted-foreground">No seal yet</span>
+          <div className="size-full" role="img" aria-label="Company seal drawn by the system" dangerouslySetInnerHTML={{ __html: drawn }} />
         )}
       </div>
       {canEdit ? (
@@ -52,18 +53,18 @@ export function CompanySeal({ initialImage, canEdit }: { initialImage: string | 
           <input ref={input} type="file" accept="image/*" className="no-print hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" className="h-10" disabled={busy} onClick={() => input.current?.click()}>
-              <ImageUp /> {busy ? "Saving..." : image ? "Replace seal" : "Upload seal"}
+              <ImageUp /> {busy ? "Saving..." : image ? "Replace image" : "Use my own image"}
             </Button>
             {image ? (
               <ConfirmDialog
                 trigger={
                   <Button type="button" variant="outline" className="h-10" disabled={busy}>
-                    <Trash2 /> Remove
+                    <Trash2 /> Use the drawn seal
                   </Button>
                 }
-                title="Remove the company seal?"
-                description="Invoices and receipts will show the signature without the seal."
-                confirmLabel="Remove seal"
+                title="Use the drawn seal?"
+                description="Your image is removed. Invoices and receipts get the seal drawn by the system, with each document's date."
+                confirmLabel="Remove image"
                 destructive
                 onConfirm={async () => {
                   const res = await saveCompanySeal(null);
@@ -74,7 +75,11 @@ export function CompanySeal({ initialImage, canEdit }: { initialImage: string | 
               />
             ) : null}
           </div>
-          <p className="text-xs text-muted-foreground">A PNG with a transparent background looks best.</p>
+          <p className="max-w-sm text-xs text-muted-foreground">
+            {image
+              ? "Your image is printed as it is, so it must not carry a date."
+              : "The date in the middle changes with each document. Change the name, P.O. Box, city or country in the letterhead below."}
+          </p>
         </div>
       ) : null}
     </div>

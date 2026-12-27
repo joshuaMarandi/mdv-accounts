@@ -2,14 +2,13 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { TiltCard } from "./tilt-card";
 import { SYSTEM_NAME } from "@/lib/branding";
-import { companyDisplayName } from "@/lib/owner-name";
+import { AccountsLogo } from "@/components/brand/accounts-logo";
 
 /**
  * Sign-in pages: the brand green with faint ledger lines, the message on the left, a raised card with
  * the form on the right (stacked on phones). Flat colours, no gradients, as on the landing page.
  */
-export async function AuthShell({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
-  const OWNER_NAME = await companyDisplayName();
+export function AuthShell({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
     <main className="relative min-h-svh bg-[#0f3d34] text-white">
       <div
@@ -20,12 +19,7 @@ export async function AuthShell({ title, description, children }: { title: strin
       <div className="relative z-10 flex min-h-svh flex-col px-4 md:px-8">
         <header className="mx-auto flex h-20 w-full max-w-5xl items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-white/70">
-            {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG mark */}
-            <img src="/brand/mdv-mark.svg" alt="" className="size-10 rounded-lg ring-1 ring-white/20" />
-            <span className="leading-tight">
-              <span className="block text-lg font-semibold">{SYSTEM_NAME}</span>
-              <span className="block text-xs text-white/75">{OWNER_NAME}</span>
-            </span>
+            <AccountsLogo className="h-12" />
           </Link>
           <Link href="/" className="flex h-11 items-center gap-2 rounded-full border border-white/30 bg-white/10 px-4 text-sm font-medium transition-colors hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none">
             <ArrowLeft className="size-4" aria-hidden="true" /> Back to home
@@ -43,7 +37,7 @@ export async function AuthShell({ title, description, children }: { title: strin
             </div>
             <TiltCard className="w-full p-6 md:ml-auto md:max-w-md md:p-8">
               <p className="text-sm font-medium text-[#0f5c4d]">
-                {SYSTEM_NAME} <span className="font-normal text-[#3f4a46]">· {OWNER_NAME}</span>
+                {SYSTEM_NAME}
               </p>
               <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#17211e]">{title}</h1>
               {description ? <p className="mt-1 text-sm text-[#3f4a46]">{description}</p> : null}

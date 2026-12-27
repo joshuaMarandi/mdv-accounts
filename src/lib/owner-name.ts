@@ -20,3 +20,23 @@ export const companyDisplayName = cache(async (companyId?: string | null): Promi
     return "MDV";
   }
 });
+
+/** The contact lines under the company name in the email header: address, phone and email, TIN. */
+export const companyContactLines = cache(async (companyId?: string | null): Promise<string[]> => {
+  try {
+    const admin = createAdminClient();
+    const q = admin.from("companies").select("address, city, country, phone, email, website, tin");
+    const { data } = companyId
+      ? await q.eq("id", companyId).maybeSingle()
+      : await q.is("settings->sandbox_of", null).order("created_at").limit(1).maybeSingle();
+    const c = data as Record<"address" | "city" | "country" | "phone" | "email" | "website" | "tin", string | null> | null;
+    if (!c) return [];
+    return [
+      [c.address, c.city, c.country].filter(Boolean).join(", "),
+      [c.phone, c.email, c.website].filter(Boolean).join("  |  "),
+      c.tin ? `TIN ${c.tin}` : "",
+    ].filter(Boolean);
+  } catch {
+    return [];
+  }
+});

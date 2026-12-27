@@ -6,6 +6,8 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export const LOGO_SLOT = "<!--company-logo-->";
 /** Where the company name goes when the message does not name it; the mailer fills it in from the settings. */
 export const COMPANY_SLOT = "<!--company-name-->";
+/** Where the company's address, phone, email and TIN go in the header; the mailer fills them in. */
+export const DETAILS_SLOT = "<!--company-details-->";
 
 export type EmailButton = { label: string; url: string; tone?: "primary" | "danger" | "outline" };
 
@@ -64,8 +66,12 @@ export function brandedEmail({
   const html = `<!doctype html><html><body style="margin:0;background:#f4f3ee;font-family:'DM Sans',Segoe UI,Arial,sans-serif">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f3ee;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #dddcd4;border-radius:14px;overflow:hidden">
-<tr><td style="background:#0f3d34;height:4px;line-height:4px;font-size:0">&nbsp;</td></tr>
-<tr><td style="padding:20px 24px 14px;border-bottom:1.5px solid #0f5c4d">${LOGO_SLOT}<span style="font-size:17px;font-weight:700;color:#17211e">${brand ? esc(brand) : COMPANY_SLOT}</span></td></tr>
+<tr><td style="background:#0f3d34;height:6px;line-height:6px;font-size:0">&nbsp;</td></tr>
+<tr><td style="padding:20px 24px 16px;border-bottom:1.5px solid #0f5c4d">
+<table role="presentation" cellspacing="0" cellpadding="0"><tr>
+<td valign="middle">${LOGO_SLOT}</td>
+<td valign="middle"><p style="margin:0;font-size:17px;line-height:22px;font-weight:700;color:#17211e">${brand ? esc(brand) : COMPANY_SLOT}</p>${DETAILS_SLOT}</td>
+</tr></table></td></tr>
 <tr><td style="padding:24px">
 <h1 style="margin:0 0 14px;font-size:20px;line-height:26px;color:#0f3d34">${esc(heading)}</h1>
 <p style="margin:0 0 14px;font-size:15px;color:#17211e">${esc(greeting)}</p>

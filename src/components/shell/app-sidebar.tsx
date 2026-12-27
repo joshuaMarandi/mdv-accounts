@@ -23,15 +23,14 @@ import { usePermissions } from "@/components/permissions/provider";
 import { buildResourceTree, filterTree, type ResourceNode } from "@/lib/permissions";
 import { DynamicIcon } from "./icon";
 import { SYSTEM_NAME } from "@/lib/branding";
+import { AccountsLogo } from "@/components/brand/accounts-logo";
 
 const basePath = (path: string | null) => (path ? path.split("?")[0]! : "");
 const label = (n: ResourceNode) => n.name;
 
 /** The menu: the groups the user may see, built from the permissions. */
 export function AppSidebar() {
-  const { permissions, session } = usePermissions();
-  // The company name from its details in the settings.
-  const owner = session.brand?.name ?? session.companyName;
+  const { permissions } = usePermissions();
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
   const tree = React.useMemo(() => filterTree(permissions, buildResourceTree(permissions.resources)), [permissions]);
@@ -49,12 +48,10 @@ export function AppSidebar() {
     <Sidebar collapsible="icon" className="border-r-0">
       <SidebarHeader>
         <Link href="/dashboard" onClick={close} className="flex items-center gap-2 rounded-md px-1 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring">
+          {/* Collapsed: the small MDV mark. Open: the MDV logo with Accounts inside it. */}
           {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG mark */}
-          <img src="/brand/mdv-mark.svg" alt="" className="size-8 shrink-0 rounded-md" />
-          <span className="min-w-0 group-data-[collapsible=icon]:hidden">
-            <span className="block truncate text-sm leading-tight font-semibold">{SYSTEM_NAME}</span>
-            <span className="block truncate text-xs opacity-75">{owner}</span>
-          </span>
+          <img src="/brand/mdv-mark.svg" alt={SYSTEM_NAME} className="hidden size-8 shrink-0 rounded-md group-data-[collapsible=icon]:block" />
+          <AccountsLogo className="h-11 group-data-[collapsible=icon]:hidden" />
         </Link>
       </SidebarHeader>
       <SidebarContent>

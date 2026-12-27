@@ -2,8 +2,8 @@ import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { brandLogoBytes } from "@/lib/logo";
-import { COMPANY_SLOT, LOGO_SLOT } from "@/lib/email/layout";
-import { companyDisplayName } from "@/lib/owner-name";
+import { COMPANY_SLOT, DETAILS_SLOT, LOGO_SLOT } from "@/lib/email/layout";
+import { companyContactLines, companyDisplayName } from "@/lib/owner-name";
 
 /**
  * SMTP sender. Defaults suit Gmail with an app password:
@@ -72,7 +72,7 @@ async function withLogo(message: MailMessage): Promise<{ html: string; attachmen
   const bytes = await brandLogoBytes(message.companyId ?? (await mainCompanyId()), message.projectId);
   if (!bytes) return { html: message.html.replaceAll(LOGO_SLOT, ""), attachments };
   attachments.push({ filename: "logo.png", content: Buffer.from(bytes), contentType: "image/png", cid: "company-logo" });
-  const img = `<img src="cid:company-logo" alt="" style="display:block;max-height:48px;max-width:160px;margin:0 0 10px;border:0">`;
+  const img = `<img src="cid:company-logo" alt="" style="display:block;max-height:56px;max-width:150px;border:0;margin:0 14px 0 0">`;
   return { html: message.html.replaceAll(LOGO_SLOT, img), attachments };
 }
 export type MailResult = { ok: true } | { ok: false; error: string };
@@ -91,7 +91,11 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
     const cc = [...new Set([...(message.cc ?? []), ...(office ? [office] : [])].map((x) => x.toLowerCase()))].filter((x) => !to.includes(x));
     const company = await companyDisplayName(message.companyId ?? null);
     const logo = await withLogo(message);
-    const html = logo.html.replaceAll(COMPANY_SLOT, company.replace(/&/g, "&amp;").replace(/</g, "&lt;"));
+    const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const contact = (await companyContactLines(message.companyId ?? null))
+      .map((l) => `<p style="margin:2px 0 0;font-size:12px;line-height:17px;color:#55625e">${esc(l)}</p>`)
+      .join("");
+    const html = logo.html.replaceAll(COMPANY_SLOT, esc(company)).replaceAll(DETAILS_SLOT, contact);
     const attachments = logo.attachments;
     const from = { name: process.env.MAIL_FROM_NAME || `Account | ${company}`, address: c.from };
     await transporter.sendMail({ from, replyTo: c.replyTo, to: message.to, cc: cc.length ? cc : undefined, subject: message.subject, html, text: message.text, attachments: attachments.length ? attachments : undefined });

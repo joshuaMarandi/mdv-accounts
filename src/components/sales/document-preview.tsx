@@ -4,6 +4,7 @@ import { KINDS, slugFor } from "@/lib/sales";
 import { cardNumber, documentTotals, totalLines } from "@/lib/totals";
 import { amountInWords, documentStamp, printedTerms, qrCaption, STAMP_COLOR } from "@/lib/document-text";
 import { formatDate, todayISO } from "@/lib/utils";
+import { sealDate, sealSvg, sealText } from "@/lib/seal";
 
 const nf2 = (v: number) => Number(v).toLocaleString("en-TZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qty = (q: number) => Number(q).toLocaleString("en-TZ", { maximumFractionDigits: 3 });
@@ -194,9 +195,14 @@ export async function DocumentPreview({ data, today = todayISO() }: { data: DocD
             ) : null}
           </div>
           <div className="flex items-end gap-3">
-          {d.type === "invoice" && data.signer?.seal ? (
-            // eslint-disable-next-line @next/next/no-img-element -- the company seal from the settings
-            <img src={data.signer.seal} alt="Company seal" className="size-24 shrink-0 object-contain" />
+          {d.type === "invoice" && d.status !== "void" ? (
+            data.signer?.seal ? (
+              // eslint-disable-next-line @next/next/no-img-element -- the company seal from the settings
+              <img src={data.signer.seal} alt="Company seal" className="size-28 shrink-0 object-contain" />
+            ) : (
+              // The seal drawn by the system, with the invoice date in the middle.
+              <div className="size-28 shrink-0" dangerouslySetInnerHTML={{ __html: sealSvg(sealText(c), sealDate(d.issue_date), `seal-${d.id}`) }} />
+            )
           ) : null}
           <div className="w-60">
             <div className="flex h-14 items-end">

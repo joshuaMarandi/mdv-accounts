@@ -7,6 +7,7 @@ import { DocumentSettingsForm, type DocSettings } from "./document-settings";
 import { DirectorSignature } from "./director-signature";
 import { CompanySeal } from "./company-seal";
 import { createClient } from "@/lib/supabase/server";
+import { sealDate, sealSvg, sealText } from "@/lib/seal";
 
 export default async function CompanyPage() {
   const session = await requirePermission("settings.company", "view");
@@ -46,10 +47,12 @@ export default async function CompanyPage() {
       <Card>
         <CardHeader>
           <CardTitle>Company seal</CardTitle>
-          <CardDescription>The muhuri, printed next to the director&apos;s signature on invoices and receipts. It is not the status stamp.</CardDescription>
+          <CardDescription>
+            The muhuri, printed next to the director&apos;s signature on invoices and receipts. The system draws it from the company details below, with the date of each document in red (the invoice date, or the payment date on a receipt). It is not the status stamp.
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          <CompanySeal initialImage={dir?.seal_image ?? null} canEdit={session.can("settings.company", "edit")} />
+          <CompanySeal initialImage={dir?.seal_image ?? null} drawn={sealSvg(sealText(c), sealDate(null), "seal-settings")} canEdit={session.can("settings.company", "edit")} />
         </CardContent>
       </Card>
       <Card>

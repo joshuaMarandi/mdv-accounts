@@ -7,6 +7,7 @@ import { cardNumber, documentTotals, totalLines } from "@/lib/totals";
 import { amountInWords, documentStamp, printedTerms, qrCaption, STAMP_COLOR } from "@/lib/document-text";
 import { companyLogoDataUrl } from "@/lib/logo";
 import { embedDmSans } from "@/lib/pdf/fonts";
+import { SEAL, SEAL_BLUE, SEAL_RED, sealDate, sealText } from "@/lib/seal";
 
 /** Everything printed on a document (from the database; the same shape for the app and the public page). */
 export type DocData = {
@@ -73,6 +74,84 @@ function drawSeal(pdf: jsPDF, seal: string | null | undefined, x: number, y: num
     pdf.addImage(seal, imageFormat(seal), x + (size - w) / 2, y + (size - h) / 2, w, h);
   } catch {
     // A seal that cannot be read is left off.
+  }
+}
+
+/** Text set along the seal's ring, one letter at a time: over the top (reading outwards) or along the bottom. */
+function arcText(pdf: jsPDF, text: string, cx: number, cy: number, r: number, spanDeg: number, fontMm: number, top: boolean) {
+  const chars = [...text];
+  let size = fontMm / 0.3528;
+  pdf.setFontSize(size);
+  let widths = chars.map((ch) => pdf.getTextWidth(ch));
+  const max = (r * spanDeg * Math.PI) / 180;
+  const natural = widths.reduce((a, b) => a + b, 0);
+  if (natural > max) {
+    size *= max / natural;
+    pdf.setFontSize(size);
+    widths = chars.map((ch) => pdf.getTextWidth(ch));
+  }
+  const span = widths.reduce((a, b) => a + b, 0) / r;
+  let done = 0;
+  chars.forEach((ch, i) => {
+    const w = widths[i]!;
+    const mid = (done + w / 2) / r;
+    done += w;
+    const phi = top ? -Math.PI / 2 - span / 2 + mid : Math.PI / 2 + span / 2 - mid;
+    const tx = top ? -Math.sin(phi) : Math.sin(phi);
+    const ty = top ? Math.cos(phi) : -Math.cos(phi);
+    const px = cx + r * Math.cos(phi) - (w / 2) * tx;
+    const py = cy + r * Math.sin(phi) - (w / 2) * ty;
+    pdf.text(ch, px, py, { angle: (Math.atan2(-ty, tx) * 180) / Math.PI });
+  });
+}
+
+/**
+ * The company seal next to the signature. With no image in the settings the system draws it like the
+ * rubber stamp, with the document's own date in red in the middle; an uploaded image is printed as it is.
+ */
+function drawDatedSeal(pdf: jsPDF, font: string, company: DocData["company"], image: string | null | undefined, iso: string | null, x: number, y: number, size: number) {
+  if (image) return drawSeal(pdf, image, x, y, size);
+  const t = sealText(company);
+  const R = size / 2;
+  const cx = x + R;
+  const cy = y + R;
+  const blue = hex(SEAL_BLUE);
+  pdf.setDrawColor(...blue);
+  pdf.setLineWidth(R * 0.027);
+  pdf.circle(cx, cy, R, "S");
+  pdf.setLineWidth(R * 0.015);
+  pdf.circle(cx, cy, R * SEAL.ring2, "S");
+  pdf.setLineWidth(R * 0.019);
+  pdf.circle(cx, cy, R * SEAL.inner, "S");
+  pdf.setFont(font, "bold");
+  pdf.setTextColor(...blue);
+  const fontMm = (SEAL.cap / 0.7) * R;
+  arcText(pdf, t.top, cx, cy, R * SEAL.topBaseline, SEAL.topSpan, fontMm, true);
+  arcText(pdf, t.bottom, cx, cy, R * SEAL.bottomBaseline, SEAL.bottomSpan, fontMm, false);
+  // A star on each side, between the two texts.
+  pdf.setFillColor(...blue);
+  const gap = (180 - SEAL.bottomSpan) / 4;
+  for (const deg of [gap, 180 - gap]) {
+    const a = (deg * Math.PI) / 180;
+    const rr = ((SEAL.topBaseline + SEAL.bottomBaseline) / 2) * R;
+    const sx = cx + rr * Math.cos(a);
+    const sy = cy + rr * Math.sin(a);
+    const pts = Array.from({ length: 10 }, (_, i) => {
+      const k = (i % 2 === 0 ? 5 : 2.1) * (R / 96);
+      const b = -Math.PI / 2 + (i * Math.PI) / 5;
+      return [sx + k * Math.cos(b), sy + k * Math.sin(b)] as const;
+    });
+    const steps = pts.slice(1).map((p, i) => [p[0] - pts[i]![0], p[1] - pts[i]![1]]);
+    pdf.lines(steps, pts[0][0], pts[0][1], [1, 1], "F", true);
+  }
+  pdf.setTextColor(...hex(SEAL_RED));
+  pdf.setFontSize((SEAL.dateSize * R) / 0.3528);
+  pdf.text(sealDate(iso), cx, cy + (t.middle ? 0.021 : 0.073) * R, { align: "center" });
+  if (t.middle) {
+    pdf.setFont(font, "normal");
+    pdf.setTextColor(...blue);
+    pdf.setFontSize((SEAL.boxSize * R) / 0.3528);
+    pdf.text(t.middle, cx, cy + 0.333 * R, { align: "center" });
   }
 }
 
@@ -353,7 +432,7 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
   const sx = W - 78;
   const signer = data.signer;
   // Invoices: the company seal to the left of the director's signature.
-  if (d.type === "invoice") drawSeal(pdf, signer?.seal, sx - 31, sy - 3, 28);
+  if (d.type === "invoice" && d.status !== "void") drawDatedSeal(pdf, font, data.company, signer?.seal, d.issue_date, sx - 33, sy - 5, 30);
   if (signer?.signature && !isDN) {
     try {
       const { w, h } = fit(pdf, signer.signature, 56, 14);
@@ -457,7 +536,7 @@ export async function receiptPdf(
   pdf.setTextColor(...QUIET);
   pdf.text(pdf.splitTextToSize(`${money(p.amount, p.currency)} received with thanks on ${dmy(p.payment_date)}.`, 78) as string[], 19, y + 26);
   const sx = W - 74;
-  drawSeal(pdf, data.signer?.seal, sx - 32, y + 5, 30);
+  drawDatedSeal(pdf, font, data.company, data.signer?.seal, p.payment_date, sx - 34, y + 4, 32);
   if (data.signer?.signature) {
     try {
       const { w, h } = fit(pdf, data.signer.signature, 54, 16);
