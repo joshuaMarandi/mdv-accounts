@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * The app logo: the MDV mark (the letters with the yellow line under the whole word) and, outside it,
- * the word "Accounts" with a short yellow line that echoes the mark. For dark backgrounds.
+ * the word "Accounts", centred on the mark. For dark backgrounds.
  * `markClassName` sizes the mark; `textClassName` hides the word (the collapsed menu).
  */
 export function AccountsLogo({ className, markClassName, textClassName }: { className?: string; markClassName?: string; textClassName?: string }) {
@@ -18,10 +18,7 @@ export function AccountsLogo({ className, markClassName, textClassName }: { clas
         </g>
         <rect x="7" y="45.5" width="51" height="4" rx="2" fill="#f2b632" />
       </svg>
-      <span className={cn("flex flex-col leading-none", textClassName)}>
-        <span className="text-lg font-semibold tracking-wide text-white">Accounts</span>
-        <span className="mt-1 h-[3px] w-8 rounded-full bg-[#f2b632]" aria-hidden="true" />
-      </span>
+      <span className={cn("text-xl leading-none font-semibold tracking-wide text-white", textClassName)}>Accounts</span>
       <span className="sr-only">MDV Accounts</span>
     </span>
   );
