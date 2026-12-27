@@ -24,8 +24,9 @@ export function sealText(c: CompanyLike): SealText {
     .map((s) => s?.trim().toUpperCase())
     .filter(Boolean)
     .join("-");
-  const box = c.address?.match(/p\.?\s*o\.?\s*box\s*\d+/i)?.[0];
-  const middle = box ? `P.O.Box ${box.replace(/\D+/g, "")}` : null;
+  // The P.O. Box under the date, from the address ("P.O. Box 705", "PO Box 705", "Box 705" or "S.L.P. 705").
+  const box = c.address?.match(/(?:p\.?\s*o\.?\s*)?box\s*(\d+)|s\.?\s*l\.?\s*p\.?\s*(\d+)/i);
+  const middle = box ? `P.O.Box ${box[1] ?? box[2]}` : null;
   return { top, bottom: bottom || "TANZANIA", middle };
 }
 
@@ -50,6 +51,15 @@ export const SEAL = {
   dateSize: 0.155,
   boxSize: 0.13,
 } as const;
+
+/** An SVG arc path for text: over the top (clockwise) or along the bottom (left to right), centred, spanning `span` degrees. */
+function arcPath(c: number, r: number, span: number, top: boolean): string {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const a0 = top ? -90 - span / 2 : 90 + span / 2;
+  const a1 = top ? -90 + span / 2 : 90 - span / 2;
+  const p = (a: number) => `${(c + r * Math.cos(rad(a))).toFixed(2)},${(c + r * Math.sin(rad(a))).toFixed(2)}`;
+  return `M ${p(a0)} A ${r} ${r} 0 ${span > 180 ? 1 : 0} ${top ? 1 : 0} ${p(a1)}`;
+}
 
 /** The seal as SVG (viewBox 0 0 200 200), for the screen. */
 export function sealSvg(t: SealText, date: string, id = "seal"): string {
@@ -78,8 +88,8 @@ export function sealSvg(t: SealText, date: string, id = "seal"): string {
   };
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Company seal, ${esc(date)}">
 <defs>
-<path id="${id}-top" d="M ${c - rt},${c} A ${rt} ${rt} 0 0 1 ${c + rt},${c}"/>
-<path id="${id}-bottom" d="M ${c - rb},${c} A ${rb} ${rb} 0 0 0 ${c + rb},${c}"/>
+<path id="${id}-top" d="${arcPath(c, rt, SEAL.topSpan + 30, true)}"/>
+<path id="${id}-bottom" d="${arcPath(c, rb, SEAL.bottomSpan + 30, false)}"/>
 </defs>
 <g fill="none" stroke="${SEAL_BLUE}">
 <circle cx="${c}" cy="${c}" r="${R}" stroke-width="2.6"/>
@@ -148,8 +158,8 @@ export function statusStampSvg(p: { type: string; word: string; date: string; co
   const wordSize = Math.min(STAMP.word * R, ((bw - 16) / Math.max(word.length, 1)) * 1.45);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="${esc(word)}, ${esc(p.date)}">
 <defs>
-<path id="${id}-top" d="M ${c - rt},${c} A ${rt} ${rt} 0 0 1 ${c + rt},${c}"/>
-<path id="${id}-bottom" d="M ${c - rb},${c} A ${rb} ${rb} 0 0 0 ${c + rb},${c}"/>
+<path id="${id}-top" d="${arcPath(c, rt, STAMP.topSpan + 30, true)}"/>
+<path id="${id}-bottom" d="${arcPath(c, rb, STAMP.bottomSpan + 30, false)}"/>
 </defs>
 <g fill="none" stroke="${p.color}">
 <circle cx="${c}" cy="${c}" r="${R}" stroke-width="3"/>
