@@ -4,7 +4,7 @@ import { KINDS, slugFor } from "@/lib/sales";
 import { cardNumber, documentTotals, totalLines } from "@/lib/totals";
 import { amountInWords, documentStamp, printedTerms, qrCaption, STAMP_COLOR } from "@/lib/document-text";
 import { formatDate, todayISO } from "@/lib/utils";
-import { sealDate, sealSvg, sealText } from "@/lib/seal";
+import { sealDate, sealSvg, sealText, statusStampSvg } from "@/lib/seal";
 
 const nf2 = (v: number) => Number(v).toLocaleString("en-TZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qty = (q: number) => Number(q).toLocaleString("en-TZ", { maximumFractionDigits: 3 });
@@ -79,6 +79,7 @@ export async function DocumentPreview({ data, today = todayISO() }: { data: DocD
           <table className="w-full min-w-[480px] text-sm">
             <thead className="head-keep">
               <tr className="bg-[#0f3d34] text-left text-xs text-white">
+                <th className="w-8 px-2 py-2 text-center font-bold">#</th>
                 <th className="px-2 py-2 font-bold">Description</th>
                 <th className="px-2 py-2 text-right font-bold">Qty</th>
                 <th className="px-2 py-2 font-bold">Unit</th>
@@ -93,6 +94,7 @@ export async function DocumentPreview({ data, today = todayISO() }: { data: DocD
             <tbody>
               {data.lines.map((l, i) => (
                 <tr key={i} className="odd:bg-white even:bg-[#f4f3ee]">
+                  <td className="px-2 py-2 text-center align-top tabular-nums">{i + 1}</td>
                   <td className="px-2 py-2 align-top">{l.description}</td>
                   <td className="px-2 py-2 text-right align-top whitespace-nowrap tabular-nums">{qty(l.quantity)}</td>
                   <td className="px-2 py-2 align-top whitespace-nowrap">{l.unit || "-"}</td>
@@ -145,14 +147,12 @@ export async function DocumentPreview({ data, today = todayISO() }: { data: DocD
             </dl>
             {stamp ? (
               <div className="mt-3 flex flex-col items-end text-right">
-                <span
-                  className="inline-block rounded-md border-[3px] p-[3px] font-black tracking-widest uppercase"
-                  style={{ borderColor: STAMP_COLOR[stamp.tone], color: STAMP_COLOR[stamp.tone], printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
-                >
-                  <span className="block rounded-sm border px-4 py-1 text-lg" style={{ borderColor: STAMP_COLOR[stamp.tone] }}>
-                    {stamp.word}
-                  </span>
-                </span>
+                {/* The round status stamp: document type, the real status and its date (drawn, not an image). */}
+                <div
+                  className="size-32"
+                  style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
+                  dangerouslySetInnerHTML={{ __html: statusStampSvg({ type: kind.label, word: stamp.word, date: stamp.date, color: STAMP_COLOR[stamp.tone], id: `stamp-${d.id}` }) }}
+                />
                 {stamp.lines.map((line) => (
                   <p key={line} className="mt-1.5 max-w-sm text-xs text-[#17211e]">
                     {line}

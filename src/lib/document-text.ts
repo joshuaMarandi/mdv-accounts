@@ -104,10 +104,28 @@ export const STAMP_COLOR: Record<StampTone, string> = {
  * for an answered quotation. Drafts have no stamp.
  */
 export function documentStamp(
+  d: {
+    type: string; status: string; issue_date?: string | null; valid_until?: string | null; due_date?: string | null; balance?: number | string | null;
+    responded_at?: string | null; responded_by?: string | null; response_reason?: string | null; sent_at?: string | null; updated_at?: string | null;
+  },
+  today: string,
+): { word: string; tone: StampTone; lines: string[]; date: string } | null {
+  if (d.status === "draft") return null;
+  const stamp = stampOf(d, today);
+  // The date of that status: when it was answered, paid (the last change), or sent.
+  const at =
+    d.status === "accepted" || d.status === "declined"
+      ? d.responded_at
+      : d.status === "paid" || d.status === "partly_paid" || d.status === "void" || d.status === "cancelled"
+        ? d.updated_at
+        : d.sent_at;
+  return { ...stamp, date: docDate(at ?? d.issue_date ?? today) };
+}
+
+function stampOf(
   d: { type: string; status: string; valid_until?: string | null; due_date?: string | null; balance?: number | string | null; responded_at?: string | null; responded_by?: string | null; response_reason?: string | null },
   today: string,
-): { word: string; tone: StampTone; lines: string[] } | null {
-  if (d.status === "draft") return null;
+): { word: string; tone: StampTone; lines: string[] } {
   const overdue = d.type === "invoice" && (d.status === "sent" || d.status === "partly_paid") && !!d.due_date && d.due_date < today && Number(d.balance ?? 0) > 0;
   const expired = d.type === "quotation" && d.status === "sent" && !!d.valid_until && d.valid_until < today;
   const when = d.responded_at ? docDateTime(d.responded_at) : "";

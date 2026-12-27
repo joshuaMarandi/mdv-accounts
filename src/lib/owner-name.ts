@@ -21,22 +21,29 @@ export const companyDisplayName = cache(async (companyId?: string | null): Promi
   }
 });
 
-/** The contact lines under the company name in the email header: address, phone and email, TIN. */
-export const companyContactLines = cache(async (companyId?: string | null): Promise<string[]> => {
+type Contact = Record<"address" | "city" | "country" | "phone" | "email" | "website" | "tin", string | null>;
+
+/** The company's contact details from the settings (address, phone, info email, website, TIN). */
+export const companyContact = cache(async (companyId?: string | null): Promise<Contact | null> => {
   try {
     const admin = createAdminClient();
     const q = admin.from("companies").select("address, city, country, phone, email, website, tin");
     const { data } = companyId
       ? await q.eq("id", companyId).maybeSingle()
       : await q.is("settings->sandbox_of", null).order("created_at").limit(1).maybeSingle();
-    const c = data as Record<"address" | "city" | "country" | "phone" | "email" | "website" | "tin", string | null> | null;
-    if (!c) return [];
-    return [
-      [c.address, c.city, c.country].filter(Boolean).join(", "),
-      [c.phone, c.email, c.website].filter(Boolean).join("  |  "),
-      c.tin ? `TIN ${c.tin}` : "",
-    ].filter(Boolean);
+    return (data as Contact | null) ?? null;
   } catch {
-    return [];
+    return null;
   }
 });
+
+/** The contact lines under the company name in the email header: address, phone and email, TIN. */
+export async function companyContactLines(companyId?: string | null): Promise<string[]> {
+  const c = await companyContact(companyId);
+  if (!c) return [];
+  return [
+    [c.address, c.city, c.country].filter(Boolean).join(", "),
+    [c.phone, c.email, c.website].filter(Boolean).join("  |  "),
+    c.tin ? `TIN ${c.tin}` : "",
+  ].filter(Boolean);
+}

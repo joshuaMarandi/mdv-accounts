@@ -95,3 +95,73 @@ ${star(180 - (180 - SEAL.bottomSpan) / 4)}${star((180 - SEAL.bottomSpan) / 4)}
 ${t.middle ? `<text x="${c}" y="${c + 32}" text-anchor="middle" fill="${SEAL_BLUE}" font-family="'DM Sans',Arial,sans-serif" font-weight="500" font-size="${(SEAL.boxSize * R).toFixed(1)}">${esc(t.middle)}</text>` : ""}
 </svg>`;
 }
+
+/**
+ * The round status stamp under the grand total, drawn by the system (never an image): a double ring, the
+ * document type round the top, the exact status on a solid band across the middle, the date of that
+ * status round the bottom, and a star on each side. One solid colour per status.
+ */
+export const STAMP = {
+  ring2: 0.9,
+  inner: 0.62,
+  topBaseline: 0.69,
+  bottomBaseline: 0.84,
+  cap: 0.15,
+  topSpan: 150,
+  bottomSpan: 120,
+  bandHalf: 0.17,
+  bandWidth: 1.56,
+  word: 0.2,
+} as const;
+
+/** Where the side stars sit (degrees below the horizontal): under the band, beside the date. */
+export const STAMP_STAR = 26;
+
+export function statusStampSvg(p: { type: string; word: string; date: string; color: string; id?: string }): string {
+  const c = 100;
+  const R = 96;
+  const id = p.id ?? "stamp";
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const fs = (STAMP.cap / 0.7) * R;
+  const rt = STAMP.topBaseline * R;
+  const rb = STAMP.bottomBaseline * R;
+  const fitted = (text: string, r: number, span: number) => {
+    const natural = text.length * fs * 0.68;
+    const max = (Math.PI * r * span) / 180;
+    return natural > max ? ` textLength="${max.toFixed(1)}" lengthAdjust="spacingAndGlyphs"` : "";
+  };
+  const star = (deg: number) => {
+    const a = (deg * Math.PI) / 180;
+    const rr = ((STAMP.topBaseline + STAMP.bottomBaseline) / 2) * R;
+    const sx = c + rr * Math.cos(a);
+    const sy = c + rr * Math.sin(a);
+    const pts = Array.from({ length: 10 }, (_, i) => {
+      const k = i % 2 === 0 ? 5.5 : 2.3;
+      const b = -Math.PI / 2 + (i * Math.PI) / 5;
+      return `${(sx + k * Math.cos(b)).toFixed(2)},${(sy + k * Math.sin(b)).toFixed(2)}`;
+    }).join(" ");
+    return `<polygon points="${pts}" fill="${p.color}"/>`;
+  };
+  const word = p.word.toUpperCase();
+  const bw = STAMP.bandWidth * R;
+  const bh = STAMP.bandHalf * 2 * R;
+  const wordSize = Math.min(STAMP.word * R, ((bw - 16) / Math.max(word.length, 1)) * 1.45);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="${esc(word)}, ${esc(p.date)}">
+<defs>
+<path id="${id}-top" d="M ${c - rt},${c} A ${rt} ${rt} 0 0 1 ${c + rt},${c}"/>
+<path id="${id}-bottom" d="M ${c - rb},${c} A ${rb} ${rb} 0 0 0 ${c + rb},${c}"/>
+</defs>
+<g fill="none" stroke="${p.color}">
+<circle cx="${c}" cy="${c}" r="${R}" stroke-width="3"/>
+<circle cx="${c}" cy="${c}" r="${STAMP.ring2 * R}" stroke-width="1.4"/>
+<circle cx="${c}" cy="${c}" r="${STAMP.inner * R}" stroke-width="1.6"/>
+</g>
+<g fill="${p.color}" font-family="'DM Sans',Arial,sans-serif" font-weight="700" font-size="${fs.toFixed(1)}" letter-spacing="1">
+<text><textPath href="#${id}-top" startOffset="50%" text-anchor="middle"${fitted(p.type.toUpperCase(), rt, STAMP.topSpan)}>${esc(p.type.toUpperCase())}</textPath></text>
+<text><textPath href="#${id}-bottom" startOffset="50%" text-anchor="middle"${fitted(p.date, rb, STAMP.bottomSpan)}>${esc(p.date)}</textPath></text>
+</g>
+${star(180 - STAMP_STAR)}${star(STAMP_STAR)}
+<rect x="${c - bw / 2}" y="${c - bh / 2}" width="${bw}" height="${bh}" fill="${p.color}"/>
+<text x="${c}" y="${c + wordSize * 0.36}" text-anchor="middle" fill="#ffffff" font-family="'DM Sans',Arial,sans-serif" font-weight="800" font-size="${wordSize.toFixed(1)}" letter-spacing="1">${esc(word)}</text>
+</svg>`;
+}

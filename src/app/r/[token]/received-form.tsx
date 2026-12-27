@@ -21,7 +21,7 @@ export function ReceivedForm({ token, defaultName = "" }: { token: string; defau
     const res = await confirmReceipt(token, name);
     setBusy(false);
     if (!res.ok) toast.error(res.error);
-    else toast.success("Thank you. Receipt is confirmed.");
+    else toast.success("Thank you for confirming receipt of the invoice.");
     router.refresh();
   }
 

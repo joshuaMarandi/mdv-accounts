@@ -97,12 +97,15 @@ export default async function QuotationResponsePage({ params, searchParams }: Pa
         <div className={q.status === "accepted" ? "status-chip-success rounded-lg p-4" : "status-chip-danger rounded-lg p-4"}>
           <p className="flex items-center gap-2 font-semibold">
             {q.status === "accepted" ? <CheckCircle2 className="size-5" /> : <XCircle className="size-5" />}
+            {q.status === "accepted" ? "Thank you for accepting the quotation." : "Thank you for your feedback."}
+          </p>
+          <p className="mt-1 text-sm">
             {q.status === "accepted" ? "Accepted" : "Rejected"}
             {q.responded_by ? ` by ${q.responded_by}` : ""}
             {q.responded_at ? ` on ${formatDate(q.responded_at, true)}` : ""}.
           </p>
           {q.response_reason ? <p className="mt-1 text-sm">Reason: {q.response_reason}</p> : null}
-          <p className="mt-2 text-sm">It cannot be answered again from this link. Thank you.</p>
+          <p className="mt-2 text-sm">It cannot be answered again from this link.</p>
         </div>
       ) : open ? (
         <RespondForm token={token} initial={initial} defaultName={q.recipient ?? ""} />

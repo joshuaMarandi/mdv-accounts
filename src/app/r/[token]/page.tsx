@@ -87,9 +87,11 @@ export default async function InvoiceReceivedPage({ params }: PageProps<"/r/[tok
       {inv.received_at ? (
         <div className="status-chip-success rounded-lg p-4">
           <p className="flex items-center gap-2 font-semibold">
-            <CheckCircle2 className="size-5" /> Receipt was already confirmed{inv.received_by ? ` by ${inv.received_by}` : ""} on {formatDate(inv.received_at, true)}.
+            <CheckCircle2 className="size-5" /> Thank you for confirming receipt of the invoice.
           </p>
-          <p className="mt-2 text-sm">Thank you.</p>
+          <p className="mt-1 text-sm">
+            Confirmed{inv.received_by ? ` by ${inv.received_by}` : ""} on {formatDate(inv.received_at, true)}. Receipt cannot be confirmed again from this link.
+          </p>
         </div>
       ) : inv.status === "void" ? (
         <p className="text-sm text-muted-foreground">This invoice was cancelled. Please contact {inv.company}.</p>

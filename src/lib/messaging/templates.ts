@@ -15,6 +15,20 @@ export function firstName(name: string | null | undefined): string | null {
   return first ? first.replace(/[,.;:]+$/, "") : null;
 }
 
+/** The services a document is for: its item descriptions (the first line of each), without repeats. */
+export function servicesOf(lines: { description: string | null }[] | null | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const l of lines ?? []) {
+    const d = (l.description ?? "").split("\n")[0]!.trim();
+    if (d && !seen.has(d.toLowerCase())) {
+      seen.add(d.toLowerCase());
+      out.push(d);
+    }
+  }
+  return out;
+}
+
 /** The purposes of a document from its "For" field: several are separated by new lines or semicolons. */
 export function purposesOf(subject: string | null | undefined): string[] {
   return (subject ?? "")
@@ -26,7 +40,8 @@ export function purposesOf(subject: string | null | undefined): string[] {
 /**
  * Email (and SMS) for a document sent to the customer, in English or Swahili, with the PDF attached.
  * "Dear William," (the contact's first name, the personal customer's, else "Dear Customer,"), one line
- * asking for a review, then Total, For and Valid until (or Due date), then the buttons: Accept and Reject
+ * asking for a review (the reference in bold), then Quotation or Invoice amount, For (the item
+ * descriptions) and Valid until (or Due date), then the buttons: Accept and Reject
  * on a quotation, Received on an invoice (each recipient's own link, no sign-in).
  */
 export function documentMessage(p: {
@@ -63,23 +78,32 @@ export function documentMessage(p: {
   const sw = p.lang === "sw";
   const name = sw ? (SW_LABEL[p.type] ?? label) : label;
   const doc = `${name.toLowerCase()} ${p.number}${rev}`;
+  // The reference is set in bold in the opening sentence.
+  const ref = `**${doc}**`;
   const greeting = sw ? `Mpendwa ${p.firstName || "Mteja"},` : `Dear ${p.firstName || "Customer"},`;
   const ask =
     p.type === "quotation"
       ? sw
-        ? `Tafadhali pitia ${doc} kutoka ${p.company} na utumie kitufe hapa chini kutupa maoni yako.`
-        : `Please review ${doc} from ${p.company} and use the button below to share your feedback.`
+        ? `Tafadhali pitia ${ref} kutoka ${p.company} na utumie kitufe hapa chini kutupa maoni yako.`
+        : `Please review ${ref} from ${p.company} and use the button below to share your feedback.`
       : p.type === "invoice"
         ? sw
-          ? `Tafadhali pitia ${doc} kutoka ${p.company} na utumie kitufe hapa chini kuthibitisha kuwa umeipokea.`
-          : `Please review ${doc} from ${p.company} and use the button below to acknowledge receipt.`
+          ? `Tafadhali pitia ${ref} kutoka ${p.company} na utumie kitufe hapa chini kuthibitisha kuwa umeipokea.`
+          : `Please review ${ref} from ${p.company} and use the button below to acknowledge receipt.`
         : sw
-          ? `Tafadhali pokea ${doc} kutoka ${p.company}.`
-          : `Please find ${doc} from ${p.company}.`;
+          ? `Tafadhali pokea ${ref} kutoka ${p.company}.`
+          : `Please find ${ref} from ${p.company}.`;
   const details: [string, string | string[]][] =
     p.type === "quotation" || p.type === "invoice"
       ? [
-          [sw ? (p.type === "invoice" && p.reminder ? "Kiasi kinachodaiwa" : "Jumla") : p.type === "invoice" && p.reminder ? "Balance due" : "Total", amount],
+          [
+            p.type === "invoice" && p.reminder
+              ? sw ? "Kiasi kinachodaiwa" : "Balance due"
+              : p.type === "invoice"
+                ? sw ? "Kiasi cha ankara" : "Invoice amount"
+                : sw ? "Kiasi cha nukuu" : "Quotation amount",
+            amount,
+          ],
           ...(forValue ? [[sw ? "Kwa ajili ya" : "For", forValue] as [string, string | string[]]] : []),
           ...(p.type === "quotation" && p.validUntil ? [[sw ? "Inatumika hadi" : "Valid until", dmy(p.validUntil)] as [string, string]] : []),
           ...(p.type === "invoice" && p.dueDate ? [[sw ? "Lipa kabla ya" : "Due date", dmy(p.dueDate)] as [string, string]] : []),
@@ -98,12 +122,11 @@ export function documentMessage(p: {
         : [];
   const mail = brandedEmail({
     brand: p.company,
-    heading: `${name} ${p.number}${rev}`,
+    // No title above the greeting; nothing under the buttons but the footer.
     greeting,
     paragraphs: lines,
     details,
     buttons,
-    note: sw ? `PDF imeambatishwa. Imetumwa na ${p.company}.` : `The PDF is attached. Sent by ${p.company}.`,
   });
   const dueSms = p.type === "invoice" && p.dueDate ? (sw ? `, lipa kabla ya ${dmy(p.dueDate)}` : `, due ${dmy(p.dueDate)}`) : "";
   return {
@@ -147,7 +170,6 @@ export function quotationCreatedMessage(p: { company: string; customerName: stri
       "It is a draft until it is sent.",
     ],
     buttons: p.url ? [{ label: "Open the quotation", url: p.url, tone: "primary" }] : [],
-    note: "Sent by Accounts.",
   });
   return { subject: `New quotation for ${p.customerName}`, ...mail };
 }
@@ -183,7 +205,6 @@ export function customerResponseMessage(p: {
     greeting: `Dear ${firstName(p.owner) ?? "colleague"},`,
     paragraphs: [first, ...rest],
     buttons: p.url ? [{ label: p.action === "received" ? "Open the invoice" : "Open the quotation", url: p.url, tone: "primary" }] : [],
-    note: "Sent by Accounts.",
   });
   return { subject: heading, ...mail };
 }

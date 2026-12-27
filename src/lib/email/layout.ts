@@ -8,6 +8,10 @@ export const LOGO_SLOT = "<!--company-logo-->";
 export const COMPANY_SLOT = "<!--company-name-->";
 /** Where the company's address, phone, email and TIN go in the header; the mailer fills them in. */
 export const DETAILS_SLOT = "<!--company-details-->";
+/** Where the footer's contact line goes (info email | phone | website, as links); the mailer fills it in. */
+export const FOOTER_SLOT = "<!--company-footer-->";
+/** The same contact line in the plain-text version. */
+export const FOOTER_TEXT_SLOT = "{{company-footer}}";
 
 export type EmailButton = { label: string; url: string; tone?: "primary" | "danger" | "outline" };
 
@@ -31,7 +35,8 @@ export function brandedEmail({
   details,
   brand,
 }: {
-  heading: string;
+  /** The title above the greeting; customer emails about a document have none. */
+  heading?: string;
   greeting: string;
   paragraphs: string[];
   button?: { label: string; url: string };
@@ -43,7 +48,10 @@ export function brandedEmail({
   brand?: string;
 }) {
   const all: EmailButton[] = [...(button ? [{ ...button, tone: "primary" as const }] : []), ...(buttons ?? [])];
-  const para = (p: string) => `<p style="margin:0 0 14px;font-size:15px;line-height:22px;color:#17211e">${esc(p)}</p>`;
+  // **text** is set in bold (the document reference in the opening sentence).
+  const rich = (p: string) => esc(p).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  const plain = (p: string) => p.replace(/\*\*(.+?)\*\*/g, "$1");
+  const para = (p: string) => `<p style="margin:0 0 14px;font-size:15px;line-height:22px;color:#17211e">${rich(p)}</p>`;
   const facts = details?.length
     ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 16px;background:#f4f3ee;border-radius:10px;width:100%"><tr><td style="padding:12px 16px">${details
         .map(([k, v]) =>
@@ -73,23 +81,27 @@ export function brandedEmail({
 <td valign="middle"><p style="margin:0;font-size:17px;line-height:22px;font-weight:700;color:#17211e">${brand ? esc(brand) : COMPANY_SLOT}</p>${DETAILS_SLOT}</td>
 </tr></table></td></tr>
 <tr><td style="padding:24px">
-<h1 style="margin:0 0 14px;font-size:20px;line-height:26px;color:#0f3d34">${esc(heading)}</h1>
+${heading ? `<h1 style="margin:0 0 14px;font-size:20px;line-height:26px;color:#0f3d34">${esc(heading)}</h1>` : ""}
 <p style="margin:0 0 14px;font-size:15px;color:#17211e">${esc(greeting)}</p>
 ${body}${cta}
 ${note ? `<p style="margin:0;font-size:12px;line-height:18px;color:#55625e">${esc(note)}</p>` : ""}
 </td></tr></table>
-<p style="margin:14px 0 0;font-size:12px;color:#969e9b">${brand ? esc(brand) : COMPANY_SLOT}, Dar es Salaam</p>
+<p style="margin:16px 0 0;font-size:12px;line-height:17px;font-weight:700;color:#55625e;text-align:center">Sent by ${brand ? esc(brand) : COMPANY_SLOT}</p>
+<p style="margin:2px 0 0;font-size:12px;line-height:17px;color:#969e9b;text-align:center">${FOOTER_SLOT}</p>
 </td></tr></table></body></html>`;
   const text = [
-    heading,
-    "",
+    ...(heading ? [heading, ""] : []),
     greeting,
     "",
-    ...paragraphs.slice(0, 1),
+    ...paragraphs.slice(0, 1).map(plain),
     ...(details?.length ? ["", ...details.flatMap(([k, v]) => (Array.isArray(v) ? [`${k}:`, ...v.map((x) => `- ${x}`)] : [`${k}: ${v}`])), ""] : []),
-    ...paragraphs.slice(1),
+    ...paragraphs.slice(1).map(plain),
     ...all.flatMap((b) => ["", `${b.label}: ${b.url}`]),
     ...(note ? ["", note] : []),
+    "",
+    "--",
+    `Sent by ${brand ?? COMPANY_SLOT}`,
+    FOOTER_TEXT_SLOT,
   ].join("\n");
   return { html, text };
 }

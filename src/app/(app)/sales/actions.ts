@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rpc } from "@/lib/rpc";
 import { appUrl } from "@/lib/app-url";
 import { loadDocData } from "@/lib/data/documents";
-import { documentMessage, firstName, purposesOf } from "@/lib/messaging/templates";
+import { documentMessage, firstName, servicesOf } from "@/lib/messaging/templates";
 import { dispatchOutbox } from "@/lib/messaging/dispatch";
 import { normalizePhone } from "@/lib/sms/kilakona";
 import type { ActionResult } from "@/lib/actions";
@@ -111,7 +111,7 @@ export async function sendDocument(id: string, opts: { emails: string[]; phones:
       recipientName: r?.name ?? null,
       firstName: greetName(r),
       company: data.company.legal_name || data.company.name,
-      purposes: purposesOf(data.document.subject),
+      purposes: servicesOf(data.lines),
       total: Number(data.document.total),
       balance: Number(data.document.balance),
       currency: data.document.currency,

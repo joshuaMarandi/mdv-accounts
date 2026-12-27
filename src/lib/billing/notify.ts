@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadDocData } from "@/lib/data/documents";
-import { documentMessage } from "@/lib/messaging/templates";
+import { documentMessage, servicesOf } from "@/lib/messaging/templates";
 import { brandedEmail } from "@/lib/email/layout";
 import { normalizePhone } from "@/lib/sms/kilakona";
 import { formatDate } from "@/lib/utils";
@@ -65,6 +65,7 @@ export async function queueBillingMessages(actions: BillingAction[]): Promise<nu
         number: data.document.number ?? "",
         customerName: data.customer.name,
         company: data.company.legal_name || data.company.name,
+        purposes: servicesOf(data.lines),
         total: Number(data.document.total),
         balance: Number(data.document.balance),
         currency: data.document.currency,

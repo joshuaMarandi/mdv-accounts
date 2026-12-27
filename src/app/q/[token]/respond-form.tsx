@@ -33,7 +33,7 @@ export function RespondForm({ token, initial, defaultName = "" }: { token: strin
       router.refresh();
       return;
     }
-    toast.success(choice === "accept" ? "Thank you. The quotation is accepted." : "Thank you. Your answer was sent.");
+    toast.success(choice === "accept" ? "Thank you for accepting the quotation." : "Thank you for your feedback.");
     router.refresh();
   }
 

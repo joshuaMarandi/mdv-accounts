@@ -2,8 +2,8 @@ import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { brandLogoBytes } from "@/lib/logo";
-import { COMPANY_SLOT, DETAILS_SLOT, LOGO_SLOT } from "@/lib/email/layout";
-import { companyContactLines, companyDisplayName } from "@/lib/owner-name";
+import { COMPANY_SLOT, DETAILS_SLOT, FOOTER_SLOT, FOOTER_TEXT_SLOT, LOGO_SLOT } from "@/lib/email/layout";
+import { companyContact, companyContactLines, companyDisplayName } from "@/lib/owner-name";
 
 /**
  * SMTP sender. Defaults suit Gmail with an app password:
@@ -95,10 +95,22 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
     const contact = (await companyContactLines(message.companyId ?? null))
       .map((l) => `<p style="margin:2px 0 0;font-size:12px;line-height:17px;color:#55625e">${esc(l)}</p>`)
       .join("");
-    const html = logo.html.replaceAll(COMPANY_SLOT, esc(company)).replaceAll(DETAILS_SLOT, contact);
+    // The footer: info email | phone | website, from the settings; the email and the website are links.
+    const info = await companyContact(message.companyId ?? null);
+    const site = info?.website?.trim() || null;
+    const siteUrl = site ? (/^https?:\/\//i.test(site) ? site : `https://${site}`) : null;
+    const link = "color:#0f5c4d;text-decoration:underline";
+    const footer = [
+      info?.email ? `<a href="mailto:${esc(info.email)}" style="${link}">${esc(info.email)}</a>` : "",
+      info?.phone ? esc(info.phone) : "",
+      site && siteUrl ? `<a href="${esc(siteUrl)}" style="${link}">${esc(site.replace(/^https?:\/\//i, ""))}</a>` : "",
+    ].filter(Boolean).join(" | ");
+    const footerText = [info?.email, info?.phone, site?.replace(/^https?:\/\//i, "")].filter(Boolean).join(" | ");
+    const html = logo.html.replaceAll(COMPANY_SLOT, esc(company)).replaceAll(DETAILS_SLOT, contact).replaceAll(FOOTER_SLOT, footer);
+    const text = message.text.replaceAll(COMPANY_SLOT, company).replaceAll(FOOTER_TEXT_SLOT, footerText);
     const attachments = logo.attachments;
     const from = { name: process.env.MAIL_FROM_NAME || `Account | ${company}`, address: c.from };
-    await transporter.sendMail({ from, replyTo: c.replyTo, to: message.to, cc: cc.length ? cc : undefined, subject: message.subject, html, text: message.text, attachments: attachments.length ? attachments : undefined });
+    await transporter.sendMail({ from, replyTo: c.replyTo, to: message.to, cc: cc.length ? cc : undefined, subject: message.subject, html, text, attachments: attachments.length ? attachments : undefined });
     return { ok: true };
   } catch (e) {
     const err = e as { message?: string; responseCode?: number };

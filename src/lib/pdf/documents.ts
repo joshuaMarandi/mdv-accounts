@@ -7,7 +7,7 @@ import { cardNumber, documentTotals, totalLines } from "@/lib/totals";
 import { amountInWords, documentStamp, printedTerms, qrCaption, STAMP_COLOR } from "@/lib/document-text";
 import { companyLogoDataUrl } from "@/lib/logo";
 import { embedDmSans } from "@/lib/pdf/fonts";
-import { SEAL, SEAL_BLUE, SEAL_RED, sealDate, sealText } from "@/lib/seal";
+import { SEAL, SEAL_BLUE, SEAL_RED, sealDate, sealText, STAMP, STAMP_STAR } from "@/lib/seal";
 
 /** Everything printed on a document (from the database; the same shape for the app and the public page). */
 export type DocData = {
@@ -136,13 +136,7 @@ function drawDatedSeal(pdf: jsPDF, font: string, company: DocData["company"], im
     const rr = ((SEAL.topBaseline + SEAL.bottomBaseline) / 2) * R;
     const sx = cx + rr * Math.cos(a);
     const sy = cy + rr * Math.sin(a);
-    const pts = Array.from({ length: 10 }, (_, i) => {
-      const k = (i % 2 === 0 ? 5 : 2.1) * (R / 96);
-      const b = -Math.PI / 2 + (i * Math.PI) / 5;
-      return [sx + k * Math.cos(b), sy + k * Math.sin(b)] as const;
-    });
-    const steps = pts.slice(1).map((p, i) => [p[0] - pts[i]![0], p[1] - pts[i]![1]]);
-    pdf.lines(steps, pts[0][0], pts[0][1], [1, 1], "F", true);
+    star(pdf, sx, sy, 5 * (R / 96));
   }
   pdf.setTextColor(...hex(SEAL_RED));
   pdf.setFontSize((SEAL.dateSize * R) / 0.3528);
@@ -153,6 +147,59 @@ function drawDatedSeal(pdf: jsPDF, font: string, company: DocData["company"], im
     pdf.setFontSize((SEAL.boxSize * R) / 0.3528);
     pdf.text(t.middle, cx, cy + 0.333 * R, { align: "center" });
   }
+}
+
+/** A small five-point star, filled. */
+function star(pdf: jsPDF, x: number, y: number, outer: number) {
+  const pts = Array.from({ length: 10 }, (_, i) => {
+    const k = i % 2 === 0 ? outer : outer * 0.42;
+    const b = -Math.PI / 2 + (i * Math.PI) / 5;
+    return [x + k * Math.cos(b), y + k * Math.sin(b)] as const;
+  });
+  pdf.lines(pts.slice(1).map((p, i) => [p[0] - pts[i]![0], p[1] - pts[i]![1]]), pts[0][0], pts[0][1], [1, 1], "F", true);
+}
+
+/**
+ * The round status stamp under the grand total (drawn, never an image): a double ring, the document type
+ * round the top, the exact status on a solid band, the date of that status round the bottom, two stars.
+ */
+function drawStatusStamp(pdf: jsPDF, font: string, p: { type: string; word: string; date: string; color: string }, x: number, y: number, size: number) {
+  const R = size / 2;
+  const cx = x + R;
+  const cy = y + R;
+  const color = hex(p.color);
+  pdf.setDrawColor(...color);
+  pdf.setLineWidth(R * 0.031);
+  pdf.circle(cx, cy, R, "S");
+  pdf.setLineWidth(R * 0.015);
+  pdf.circle(cx, cy, R * STAMP.ring2, "S");
+  pdf.setLineWidth(R * 0.017);
+  pdf.circle(cx, cy, R * STAMP.inner, "S");
+  pdf.setFont(font, "bold");
+  pdf.setTextColor(...color);
+  const fontMm = (STAMP.cap / 0.7) * R;
+  arcText(pdf, p.type.toUpperCase(), cx, cy, R * STAMP.topBaseline, STAMP.topSpan, fontMm, true);
+  arcText(pdf, p.date, cx, cy, R * STAMP.bottomBaseline, STAMP.bottomSpan, fontMm, false);
+  pdf.setFillColor(...color);
+  const rr = ((STAMP.topBaseline + STAMP.bottomBaseline) / 2) * R;
+  for (const deg of [STAMP_STAR, 180 - STAMP_STAR]) {
+    const a = (deg * Math.PI) / 180;
+    star(pdf, cx + rr * Math.cos(a), cy + rr * Math.sin(a), R * 0.057);
+  }
+  const bw = STAMP.bandWidth * R;
+  const bh = STAMP.bandHalf * 2 * R;
+  pdf.rect(cx - bw / 2, cy - bh / 2, bw, bh, "F");
+  const word = p.word.toUpperCase();
+  let pt = (STAMP.word * R) / 0.3528;
+  pdf.setFontSize(pt);
+  const room = bw - R * 0.16;
+  const w = pdf.getTextWidth(word);
+  if (w > room) {
+    pt *= room / w;
+    pdf.setFontSize(pt);
+  }
+  pdf.setTextColor(255, 255, 255);
+  pdf.text(word, cx, cy + pt * 0.3528 * 0.36, { align: "center" });
 }
 
 /**
@@ -288,11 +335,12 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
 
   // Lines: Description, Qty, Unit, Price, Amount (a delivery note: Description, Qty, Unit). The currency is on
   // the headings, the values are numbers. Discount is only on the total card.
-  const head = isDN ? [["Description", "Qty", "Unit"]] : [["Description", "Qty", "Unit", `Price (${cur})`, `Amount (${cur})`]];
-  const body = data.lines.map((l) =>
+  // The first column numbers the rows (1, 2, 3...); the numbers carry on across pages and the heading repeats.
+  const head = isDN ? [["#", "Description", "Qty", "Unit"]] : [["#", "Description", "Qty", "Unit", `Price (${cur})`, `Amount (${cur})`]];
+  const body = data.lines.map((l, i) =>
     isDN
-      ? [l.description, qty(l.quantity), l.unit || "-"]
-      : [l.description, qty(l.quantity), l.unit || "-", num(l.unit_price), num(d.vat_rate === null || d.vat_rate === undefined ? (d.prices_include_vat ? l.line_total : l.line_net) : l.line_total)],
+      ? [String(i + 1), l.description, qty(l.quantity), l.unit || "-"]
+      : [String(i + 1), l.description, qty(l.quantity), l.unit || "-", num(l.unit_price), num(d.vat_rate === null || d.vat_rate === undefined ? (d.prices_include_vat ? l.line_total : l.line_net) : l.line_total)],
   );
   autoTable(pdf, {
     startY: y + 1,
@@ -303,11 +351,14 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
     styles: { font, fontSize: 8.8, cellPadding: 2.3, textColor: INK, lineColor: LINE, lineWidth: 0 },
     headStyles: { fillColor: GREEN, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 8.5 },
     alternateRowStyles: { fillColor: PAPER },
+    showHead: "everyPage",
     columnStyles: isDN
-      ? { 1: { halign: "right", cellWidth: 24 }, 2: { cellWidth: 30 } }
-      : { 1: { halign: "right", cellWidth: 18 }, 2: { cellWidth: 24 }, 3: { halign: "right", cellWidth: 32 }, 4: { halign: "right", cellWidth: 36 } },
+      ? { 0: { halign: "center", cellWidth: 9 }, 2: { halign: "right", cellWidth: 24 }, 3: { cellWidth: 30 } }
+      : { 0: { halign: "center", cellWidth: 9 }, 2: { halign: "right", cellWidth: 18 }, 3: { cellWidth: 24 }, 4: { halign: "right", cellWidth: 32 }, 5: { halign: "right", cellWidth: 36 } },
     didParseCell: (h) => {
-      if (h.section === "head" && h.column.index > 0 && h.column.index !== 2) h.cell.styles.halign = "right";
+      if (h.section !== "head") return;
+      if (h.column.index === 0) h.cell.styles.halign = "center";
+      else if (h.column.index > 1 && h.column.index !== 3) h.cell.styles.halign = "right";
     },
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -327,7 +378,7 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
     const words = pdf.splitTextToSize(amountInWords(t.grand, cur), 70) as string[];
     const cardH = card.length * 6.4 + 4 + 5 + words.length * 3.6 + 2;
     const stamp = documentStamp(d, today);
-    const stampH = stamp ? 22 : 0;
+    const stampH = stamp ? 34 + stamp.lines.length * 8 : 0;
     if (y + cardH + stampH + 8 > H - 20) {
       pdf.addPage();
       y = 20;
@@ -356,22 +407,12 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
     pdf.text(words, bx + 4, wy + 4.2);
     y = y - 4 + cardH + 5;
 
-    // The stamp: the real status in its exact words; who and when under it for an answered quotation.
+    // The stamp: a round seal with the document type, the real status in its exact words and the date of
+    // that status; who and when (and why) under it for an answered quotation.
     if (stamp) {
-      const color = hex(STAMP_COLOR[stamp.tone]);
-      const word = stamp.word.toUpperCase();
-      pdf.setFont(font, "bold");
-      pdf.setFontSize(15);
-      const sw = Math.min(78, pdf.getTextWidth(word) + 12);
-      const sxs = W - 14 - sw;
-      pdf.setDrawColor(...color);
-      pdf.setLineWidth(0.9);
-      pdf.roundedRect(sxs, y, sw, 11, 1.5, 1.5, "S");
-      pdf.setLineWidth(0.3);
-      pdf.roundedRect(sxs + 1.2, y + 1.2, sw - 2.4, 8.6, 1, 1, "S");
-      pdf.setTextColor(...color);
-      pdf.text(word, sxs + sw / 2, y + 7.7, { align: "center" });
-      y += 14;
+      const size = 30;
+      drawStatusStamp(pdf, font, { type: kind.label, word: stamp.word, date: stamp.date, color: STAMP_COLOR[stamp.tone] }, W - 14 - size - 4, y, size);
+      y += size + 4;
       if (stamp.lines.length) {
         pdf.setFont(font, "normal");
         pdf.setFontSize(7.8);
@@ -501,18 +542,31 @@ export async function receiptPdf(
   y += rows.length * 7 + 6;
   autoTable(pdf, {
     startY: y,
-    head: [["Paid towards", `Amount (${p.currency})`]],
-    body: [...data.allocations.map((a) => [a.number ?? "Invoice", num(a.amount)]), ...(Number(p.unallocated) > 0 ? [["Kept as credit for the next invoice", num(p.unallocated)]] : [])],
+    head: [["#", "Paid towards", `Amount (${p.currency})`]],
+    body: [...data.allocations.map((a) => [a.number ?? "Invoice", num(a.amount)]), ...(Number(p.unallocated) > 0 ? [["Kept as credit for the next invoice", num(p.unallocated)]] : [])].map((r, i) => [String(i + 1), ...r]),
+    showHead: "everyPage",
     theme: "plain",
     margin: { left: 14, right: 14 },
     styles: { font, fontSize: 9, cellPadding: 2.4, textColor: INK },
     headStyles: { fillColor: GREEN, textColor: [255, 255, 255], fontStyle: "bold" },
     alternateRowStyles: { fillColor: PAPER },
-    columnStyles: { 1: { halign: "right", cellWidth: 50 } },
+    columnStyles: { 0: { halign: "center", cellWidth: 9 }, 2: { halign: "right", cellWidth: 50 } },
+    didParseCell: (h) => {
+      if (h.section === "head" && h.column.index === 0) h.cell.styles.halign = "center";
+      if (h.section === "head" && h.column.index === 2) h.cell.styles.halign = "right";
+    },
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   y = ((pdf as any).lastAutoTable?.finalY ?? y + 20) + 10;
   const H = pdf.internal.pageSize.getHeight();
+  if (y + 44 > H - 14) {
+    pdf.addPage();
+    y = 20;
+  }
+  // The round status stamp: RECEIPT, PAID (or PENDING) and the payment date.
+  const paid = p.status === "confirmed";
+  drawStatusStamp(pdf, font, { type: "Receipt", word: paid ? "Paid" : p.status === "rejected" ? "Rejected" : "Pending", date: dmy(p.payment_date), color: STAMP_COLOR[paid ? "success" : p.status === "rejected" ? "danger" : "neutral"] }, W - 14 - 30 - 4, y - 2, 30);
+  y += 32;
   if (y + 44 > H - 14) {
     pdf.addPage();
     y = 20;
