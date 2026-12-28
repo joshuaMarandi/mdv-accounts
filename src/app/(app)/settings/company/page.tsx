@@ -70,6 +70,7 @@ export default async function CompanyPage() {
               tin: c.tin ?? "",
               vrn: c.vrn ?? "",
               address: c.address ?? "",
+              po_box: c.po_box ?? "",
               city: c.city ?? "",
               country: c.country ?? "Tanzania",
               phone: c.phone ?? "",

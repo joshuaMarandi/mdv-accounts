@@ -136,14 +136,46 @@ export function documentMessage(p: {
   };
 }
 
-/** Email for a receipt (payment confirmed). */
-export function receiptMessage(p: { lang: Lang; receipt: string; customerName: string; company: string; amount: number; currency: string; date: string }) {
+/** Email for a receipt (payment confirmed): the paid invoices, each a link to its page, and what is still owed. */
+export function receiptMessage(p: {
+  lang: Lang; receipt: string; customerName: string; company: string; amount: number; currency: string; date: string;
+  reference?: string | null; lines?: { number: string | null; amount: number; outstanding: number; url: string | null }[]; credit?: number;
+}) {
   const amount = money(p.amount, p.currency);
-  if (p.lang === "sw") {
-    const mail = brandedEmail({ heading: `Risiti ${p.receipt}`, greeting: `Habari ${p.customerName},`, paragraphs: [`Tumepokea malipo yako ya ${amount} tarehe ${dmy(p.date)}. Asante.`, "Risiti ya PDF imeambatishwa."] });
+  const n2 = (v: number) => new Intl.NumberFormat("en-TZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v ?? 0));
+  const sw = p.lang === "sw";
+  const lines = p.lines ?? [];
+  const rows = [
+    ...lines.map((l) => [{ text: l.number ?? (sw ? "Ankara" : "Invoice"), url: l.url }, n2(l.amount), n2(l.outstanding)]),
+    ...(Number(p.credit) > 0 ? [[sw ? "Salio kwa ankara ijayo" : "Kept as credit for the next invoice", n2(Number(p.credit)), "-"]] : []),
+  ];
+  const table = rows.length
+    ? {
+        head: sw
+          ? ["Ankara iliyolipwa", `Kiasi kilichopokelewa (${p.currency})`, `Salio linalodaiwa (${p.currency})`]
+          : [lines.length > 1 ? "Paid invoices" : "Paid invoice", `Amount received (${p.currency})`, `Outstanding balance (${p.currency})`],
+        rows,
+        right: [1, 2],
+      }
+    : undefined;
+  const ref = p.reference?.trim() || "-";
+  if (sw) {
+    const mail = brandedEmail({
+      heading: `Risiti ${p.receipt}`,
+      greeting: `Habari ${p.customerName},`,
+      paragraphs: [`Tumepokea malipo yako ya ${amount} tarehe ${dmy(p.date)}. Asante.`, "Risiti ya PDF imeambatishwa."],
+      details: [["Namba ya risiti", p.receipt], ["Namba ya kumbukumbu", ref]],
+      table,
+    });
     return { subject: `Risiti ${p.receipt} kutoka ${p.company}`, ...mail, sms: `${p.company}: tumepokea ${amount}, risiti ${p.receipt}. Asante.` };
   }
-  const mail = brandedEmail({ heading: `Receipt ${p.receipt}`, greeting: `Hello ${p.customerName},`, paragraphs: [`We received your payment of ${amount} on ${dmy(p.date)}. Thank you.`, "The receipt is attached as a PDF."] });
+  const mail = brandedEmail({
+    heading: `Receipt ${p.receipt}`,
+    greeting: `Hello ${p.customerName},`,
+    paragraphs: [`We received your payment of ${amount} on ${dmy(p.date)}. Thank you.`, "The receipt is attached as a PDF."],
+    details: [["Receipt number", p.receipt], ["Reference number", ref]],
+    table,
+  });
   return { subject: `Receipt ${p.receipt} from ${p.company}`, ...mail, sms: `${p.company}: we received ${amount}, receipt ${p.receipt}. Thank you.` };
 }
 

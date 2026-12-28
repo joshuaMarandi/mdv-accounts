@@ -11,7 +11,7 @@ export async function loadDocData(supabase: SupabaseClient, id: string, base: st
     supabase.from("document_lines").select("*").eq("document_id", id).is("deleted_at", null).order("seq"),
     supabase.from("customers").select("name, tin, vrn, address, city, email, phone").eq("id", doc.customer_id).maybeSingle(),
     supabase.from("projects").select("id, code, name, logo_url").eq("id", doc.project_id).maybeSingle(),
-    supabase.from("companies").select("id, name, legal_name, tin, vrn, address, city, country, phone, email, website, logo_url, settings").eq("id", doc.company_id).maybeSingle(),
+    supabase.from("companies").select("id, name, legal_name, tin, vrn, address, po_box, city, country, phone, email, website, logo_url, settings").eq("id", doc.company_id).maybeSingle(),
     doc.source_document_id ? supabase.from("documents").select("type, number").eq("id", doc.source_document_id).maybeSingle() : Promise.resolve({ data: null }),
     // The one signature on documents: the director's, from the company settings.
     supabase.from("company_director").select("name, signature_image, seal_image").eq("company_id", doc.company_id).maybeSingle(),
@@ -28,8 +28,8 @@ export async function loadDocData(supabase: SupabaseClient, id: string, base: st
     project: pr ? { code: pr.code, name: pr.name } : null,
     company: withProjectLogo({ ...(co as DocData["company"]), payment_details: s.payment_details ?? null }, pr),
     source: (source.data ?? null) as DocData["source"],
-    // The company seal goes next to the signature on invoices only.
-    signer: sg ? { name: sg.name, job_title: null, signature: sg.signature_image, signed_at: null, seal: doc.type === "invoice" ? sg.seal_image : null } : null,
+    // The company seal: next to the signature on invoices, under the items on delivery notes.
+    signer: sg ? { name: sg.name, job_title: null, signature: sg.signature_image, signed_at: null, seal: doc.type === "invoice" || doc.type === "delivery_note" ? sg.seal_image : null } : null,
     publicUrl: doc.public_token && base ? `${base}/p/${doc.public_token}` : null,
   };
 }

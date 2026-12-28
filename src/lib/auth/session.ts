@@ -21,6 +21,8 @@ export type Company = {
   tin: string | null;
   vrn: string | null;
   address: string | null;
+  /** The P.O. Box number (printed on the company seal). */
+  po_box: string | null;
   city: string | null;
   country: string | null;
   phone: string | null;

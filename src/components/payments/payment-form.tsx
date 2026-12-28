@@ -16,7 +16,7 @@ import { METHODS, money } from "@/lib/sales";
 import { formatDate, todayISO } from "@/lib/utils";
 
 type Customer = { id: string; name: string; currency: string; email: string | null };
-type Account = { id: string; name: string; kind: string; currency: string };
+type Account = { id: string; name: string; kind: string; currency: string; number?: string | null; is_default?: boolean };
 type OpenInvoice = { id: string; number: string; issue_date: string; due_date: string | null; balance: number; project_id: string };
 
 const NONE = "__none__";
@@ -25,7 +25,7 @@ export function PaymentForm({ customers, accounts, projects, presetCustomer, pre
   const router = useRouter();
   const [customerId, setCustomerId] = React.useState(presetCustomer ?? "");
   const customer = customers.find((c) => c.id === customerId);
-  const [p, setP] = React.useState({ payment_date: todayISO(), amount: "", currency: customer?.currency ?? "TZS", fx_rate: "1", method: "bank", reference: "", account_id: accounts[0]?.id ?? "", project_id: "", notes: "" });
+  const [p, setP] = React.useState({ payment_date: todayISO(), amount: "", currency: customer?.currency ?? "TZS", fx_rate: "1", method: "bank", reference: "", account_id: (accounts.find((a) => a.is_default) ?? (accounts.length === 1 ? accounts[0] : undefined))?.id ?? "", project_id: "", notes: "" });
   const [invoices, setInvoices] = React.useState<OpenInvoice[]>([]);
   const [manual, setManual] = React.useState<Record<string, string>>({});
   const [touched, setTouched] = React.useState(false);
@@ -85,6 +85,7 @@ export function PaymentForm({ customers, accounts, projects, presetCustomer, pre
     e.preventDefault();
     if (!customerId) return toast.error("Choose the customer.");
     if (!(amount > 0)) return toast.error("Enter the amount.");
+    if (!p.account_id) return toast.error("Choose the account the money went into.");
     if (credit < -0.004) return toast.error("More is allocated than was paid.");
     if (!proof) return toast.error("Attach the proof of payment (a PDF or a photo).");
     if (proof.size > 5 * 1024 * 1024) return toast.error("Proof of payment must be under 5 MB.");
@@ -174,19 +175,20 @@ export function PaymentForm({ customers, accounts, projects, presetCustomer, pre
         </Field>
         <Field>
           <FieldLabel htmlFor="account">Into account</FieldLabel>
-          <Select value={p.account_id || NONE} onValueChange={(v) => setP({ ...p, account_id: v === NONE ? "" : v })}>
-            <SelectTrigger id="account" className="w-full">
-              <SelectValue />
+          <Select value={p.account_id} onValueChange={(v) => setP({ ...p, account_id: v })}>
+            <SelectTrigger id="account" className="w-full" aria-required>
+              <SelectValue placeholder={accounts.length ? "Choose the account" : "No payment accounts yet"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={NONE}>Not set</SelectItem>
               {accounts.map((a) => (
                 <SelectItem key={a.id} value={a.id}>
-                  {a.name} ({a.currency})
+                  {a.name}
+                  {a.number ? ` · ${a.number}` : ""} ({a.currency})
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          <FieldDescription>Where the money was received. Set the accounts in Settings, Payment accounts.</FieldDescription>
         </Field>
         <Field>
           <FieldLabel htmlFor="project">Project</FieldLabel>

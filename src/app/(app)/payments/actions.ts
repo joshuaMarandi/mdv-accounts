@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { rpc } from "@/lib/rpc";
 import { receiptMessage, statementMessage } from "@/lib/messaging/templates";
+import { appUrl } from "@/lib/app-url";
 import { dispatchOutbox } from "@/lib/messaging/dispatch";
 import type { ActionResult } from "@/lib/actions";
 import { getSession } from "@/lib/auth/session";
@@ -35,8 +36,8 @@ function sendSoon() {
  */
 async function queueReceipt(paymentId: string, emails?: string[]): Promise<ActionResult<number>> {
   const supabase = await createClient();
-  const { data: p } = await supabase.from("payments").select("customer_id, receipt_number, amount, currency, payment_date, status, customer:customers(name, language), company_id").eq("id", paymentId).maybeSingle();
-  const pay = p as unknown as { customer_id: string; receipt_number: string | null; amount: number; currency: string; payment_date: string; status: string; customer: { name: string; language: string } | null } | null;
+  const { data: p } = await supabase.from("payments").select("customer_id, receipt_number, amount, currency, payment_date, status, reference, unallocated, customer:customers(name, language), company_id").eq("id", paymentId).maybeSingle();
+  const pay = p as unknown as { customer_id: string; receipt_number: string | null; amount: number; currency: string; payment_date: string; status: string; reference: string | null; unallocated: number; customer: { name: string; language: string } | null } | null;
   if (!pay || pay.status !== "confirmed" || !pay.receipt_number) return { ok: false, error: "Only a confirmed payment has a receipt." };
   const allowed = await rpc<{ email: string }[]>("customer_recipients", { p_customer: pay.customer_id, p_kind: "receipt" });
   if (!allowed.ok) return allowed;
@@ -45,7 +46,21 @@ async function queueReceipt(paymentId: string, emails?: string[]): Promise<Actio
   if (!wanted.length) return { ok: false, error: "No contact of this customer is set to get payment receipts. Set it in the customer's contacts." };
   const { data: co } = await supabase.from("companies").select("name, legal_name").maybeSingle();
   const company = (co as { name: string; legal_name: string | null } | null)?.legal_name || (co as { name: string } | null)?.name || "MDV";
-  const msg = receiptMessage({ lang: (pay.customer?.language as "en" | "sw") ?? "en", receipt: pay.receipt_number, customerName: pay.customer?.name ?? "", company, amount: Number(pay.amount), currency: pay.currency, date: pay.payment_date });
+  // The paid invoices, each a link to its public page, with what was still owed after this payment.
+  const lines = await rpc<{ number: string | null; public_token: string | null; amount: number; outstanding: number }[]>("receipt_lines", { p_payment: paymentId });
+  const base = await appUrl();
+  const msg = receiptMessage({
+    lang: (pay.customer?.language as "en" | "sw") ?? "en",
+    receipt: pay.receipt_number,
+    customerName: pay.customer?.name ?? "",
+    company,
+    amount: Number(pay.amount),
+    currency: pay.currency,
+    date: pay.payment_date,
+    reference: pay.reference,
+    lines: (lines.ok ? (lines.data ?? []) : []).map((l) => ({ number: l.number, amount: Number(l.amount), outstanding: Number(l.outstanding), url: l.public_token ? `${base}/p/${l.public_token}` : null })),
+    credit: Number(pay.unallocated),
+  });
   let n = 0;
   for (const email of [...new Set(wanted)]) {
     const r = await rpc("queue_message", { p_document: null, p_channel: "email", p_recipient: email, p_template: "receipt", p_subject: msg.subject, p_body: msg.text, p_data: { html: msg.html }, p_payment: paymentId });
@@ -67,6 +82,10 @@ export async function recordPayment(p: PaymentInput, allocations: { invoice_id: 
   if (!session?.company || !session.can("payments.received", "create")) return { ok: false, error: "You do not have permission to do that." };
   const file = checkProof(proof.get("proof"));
   if (!file.ok) return file;
+  // Into account is required: an active payment account of this company.
+  if (!p.account_id) return { ok: false, error: "Choose the account the money went into." };
+  const { data: acc } = await (await createClient()).from("money_accounts").select("id").eq("id", p.account_id).eq("active", true).is("deleted_at", null).maybeSingle();
+  if (!acc) return { ok: false, error: "Choose an active account the money went into." };
   const res = await rpc<string>("record_payment", { p, p_allocations: allocations && allocations.length ? allocations : null, p_confirm: confirm });
   if (!res.ok) return res;
   const stored = await storeAttachment({ companyId: session.company.id, table: "payments", rowId: res.data, label: "Proof of payment", file: file.file, userId: session.userId });

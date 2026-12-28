@@ -10,7 +10,7 @@ export const SEAL_RED = "#d0302f";
 
 export type SealText = { top: string; bottom: string; middle: string | null };
 
-type CompanyLike = { name: string; legal_name?: string | null; address?: string | null; city?: string | null; country?: string | null };
+type CompanyLike = { name: string; legal_name?: string | null; address?: string | null; po_box?: string | null; city?: string | null; country?: string | null };
 
 /** The words on the seal, from the company details in the settings. */
 export function sealText(c: CompanyLike): SealText {
@@ -24,9 +24,12 @@ export function sealText(c: CompanyLike): SealText {
     .map((s) => s?.trim().toUpperCase())
     .filter(Boolean)
     .join("-");
-  // The P.O. Box under the date, from the address ("P.O. Box 705", "PO Box 705", "Box 705" or "S.L.P. 705").
-  const box = c.address?.match(/(?:p\.?\s*o\.?\s*)?box\s*(\d+)|s\.?\s*l\.?\s*p\.?\s*(\d+)/i);
-  const middle = box ? `P.O.Box ${box[1] ?? box[2]}` : null;
+  // The P.O. Box under the date: the P.O. Box field in the company details; for older settings, a
+  // "P.O. Box 705" (or "S.L.P. 705") written in the address.
+  const field = c.po_box?.trim().replace(/^(p\.?\s*o\.?\s*)?box\s*/i, "");
+  const box = field ? null : c.address?.match(/(?:p\.?\s*o\.?\s*)?box\s*(\d+)|s\.?\s*l\.?\s*p\.?\s*(\d+)/i);
+  const number = field || (box ? (box[1] ?? box[2]) : null);
+  const middle = number ? `P.O.Box ${number.toUpperCase()}` : null;
   return { top, bottom: bottom || "TANZANIA", middle };
 }
 

@@ -15,6 +15,9 @@ export const FOOTER_TEXT_SLOT = "{{company-footer}}";
 
 export type EmailButton = { label: string; url: string; tone?: "primary" | "danger" | "outline" };
 
+/** A table of items after the details block: headings, rows (a cell may be a link), right-aligned columns. */
+export type EmailTable = { head: string[]; rows: (string | { text: string; url: string | null })[][]; right?: number[] };
+
 const BUTTON: Record<NonNullable<EmailButton["tone"]>, { bg: string; fg: string; border: string }> = {
   primary: { bg: "#0f5c4d", fg: "#ffffff", border: "#0f5c4d" },
   danger: { bg: "#8a1c12", fg: "#ffffff", border: "#8a1c12" },
@@ -33,6 +36,7 @@ export function brandedEmail({
   buttons,
   note,
   details,
+  table,
   brand,
 }: {
   /** The title above the greeting; customer emails about a document have none. */
@@ -44,6 +48,8 @@ export function brandedEmail({
   note?: string;
   /** A small block of facts after the opening lines, one per line ("Total", "TZS 7,000,000"); a list for several values. */
   details?: [string, string | string[]][];
+  /** Items listed after the details block, numbered in the first column. */
+  table?: EmailTable;
   /** The company name shown in the header (from the settings when not given). */
   brand?: string;
 }) {
@@ -61,8 +67,26 @@ export function brandedEmail({
         )
         .join("")}</td></tr></table>`
     : "";
-  // The first paragraph, then the details block, then the rest.
-  const body = paragraphs.length ? `${para(paragraphs[0]!)}${facts}${paragraphs.slice(1).map(para).join("")}` : facts;
+  const cellText = (c: string | { text: string; url: string | null }) => (typeof c === "string" ? c : c.text);
+  const right = new Set(table?.right ?? []);
+  const grid = table?.rows.length
+    ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 16px;width:100%;border-collapse:collapse;font-size:14px;line-height:20px">
+<tr>${["#", ...table.head].map((h, i) => `<th style="background:#0f3d34;color:#ffffff;font-weight:700;padding:8px 10px;text-align:${i === 0 ? "center" : right.has(i - 1) ? "right" : "left"}">${esc(h)}</th>`).join("")}</tr>
+${table.rows
+  .map(
+    (r, n) =>
+      `<tr style="background:${n % 2 ? "#f4f3ee" : "#ffffff"}"><td style="padding:8px 10px;text-align:center;color:#17211e">${n + 1}</td>${r
+        .map((c, i) => {
+          const align = right.has(i) ? "right" : "left";
+          const inner = typeof c !== "string" && c.url ? `<a href="${esc(c.url)}" style="color:#0f5c4d;font-weight:700;text-decoration:underline">${esc(c.text)}</a>` : esc(cellText(c));
+          return `<td style="padding:8px 10px;text-align:${align};color:#17211e">${inner}</td>`;
+        })
+        .join("")}</tr>`,
+  )
+  .join("")}</table>`
+    : "";
+  // The first paragraph, then the details block and the table, then the rest.
+  const body = paragraphs.length ? `${para(paragraphs[0]!)}${facts}${grid}${paragraphs.slice(1).map(para).join("")}` : `${facts}${grid}`;
   const cta = all.length
     ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:8px 0 18px"><tr>${all
         .map((b) => {
@@ -95,6 +119,13 @@ ${note ? `<p style="margin:0;font-size:12px;line-height:18px;color:#55625e">${es
     "",
     ...paragraphs.slice(0, 1).map(plain),
     ...(details?.length ? ["", ...details.flatMap(([k, v]) => (Array.isArray(v) ? [`${k}:`, ...v.map((x) => `- ${x}`)] : [`${k}: ${v}`])), ""] : []),
+    ...(table?.rows.length
+      ? [
+          table.head.join(" | "),
+          ...table.rows.map((r, n) => `${n + 1}. ${r.map((c) => (typeof c !== "string" && c.url ? `${c.text} (${c.url})` : cellText(c))).join(" | ")}`),
+          "",
+        ]
+      : []),
     ...paragraphs.slice(1).map(plain),
     ...all.flatMap((b) => ["", `${b.label}: ${b.url}`]),
     ...(note ? ["", note] : []),

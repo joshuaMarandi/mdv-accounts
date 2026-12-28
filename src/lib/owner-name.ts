@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { companyAddressLine } from "@/lib/document-text";
 
 /**
  * The company's name from its details in the settings (the legal name, else the short name): shown under
@@ -21,13 +22,13 @@ export const companyDisplayName = cache(async (companyId?: string | null): Promi
   }
 });
 
-type Contact = Record<"address" | "city" | "country" | "phone" | "email" | "website" | "tin", string | null>;
+type Contact = Record<"address" | "po_box" | "city" | "country" | "phone" | "email" | "website" | "tin", string | null>;
 
 /** The company's contact details from the settings (address, phone, info email, website, TIN). */
 export const companyContact = cache(async (companyId?: string | null): Promise<Contact | null> => {
   try {
     const admin = createAdminClient();
-    const q = admin.from("companies").select("address, city, country, phone, email, website, tin");
+    const q = admin.from("companies").select("address, po_box, city, country, phone, email, website, tin");
     const { data } = companyId
       ? await q.eq("id", companyId).maybeSingle()
       : await q.is("settings->sandbox_of", null).order("created_at").limit(1).maybeSingle();
@@ -42,7 +43,7 @@ export async function companyContactLines(companyId?: string | null): Promise<st
   const c = await companyContact(companyId);
   if (!c) return [];
   return [
-    [c.address, c.city, c.country].filter(Boolean).join(", "),
+    companyAddressLine(c),
     [c.phone, c.email, c.website].filter(Boolean).join("  |  "),
     c.tin ? `TIN ${c.tin}` : "",
   ].filter(Boolean);

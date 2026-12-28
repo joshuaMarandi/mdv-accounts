@@ -4,7 +4,7 @@ import autoTable from "jspdf-autotable";
 import QRCode from "qrcode";
 import { KINDS, METHODS, money, slugFor } from "@/lib/sales";
 import { cardNumber, documentTotals, totalLines } from "@/lib/totals";
-import { amountInWords, documentStamp, printedTerms, qrCaption, STAMP_COLOR } from "@/lib/document-text";
+import { amountInWords, companyAddressLine, documentStamp, printedTerms, qrCaption, STAMP_COLOR } from "@/lib/document-text";
 import { companyLogoDataUrl } from "@/lib/logo";
 import { embedDmSans } from "@/lib/pdf/fonts";
 import { SEAL, SEAL_BLUE, SEAL_RED, sealDate, sealText, STAMP, STAMP_STAR } from "@/lib/seal";
@@ -12,7 +12,7 @@ import { SEAL, SEAL_BLUE, SEAL_RED, sealDate, sealText, STAMP, STAMP_STAR } from
 /** Everything printed on a document (from the database; the same shape for the app and the public page). */
 export type DocData = {
   company: {
-    id?: string; name: string; legal_name: string | null; tin: string | null; vrn: string | null; address: string | null; city: string | null; country: string | null;
+    id?: string; name: string; legal_name: string | null; tin: string | null; vrn: string | null; address: string | null; po_box?: string | null; city: string | null; country: string | null;
     phone: string | null; email: string | null; website: string | null; payment_details?: string | null; logo_url?: string | null;
     /** Set when the document's project has its own logo: that logo is printed instead of the company's. */
     logo_project_id?: string | null;
@@ -231,7 +231,7 @@ async function letterhead(pdf: jsPDF, font: string, c: DocData["company"], box: 
   pdf.setFontSize(8.5);
   pdf.setTextColor(...QUIET);
   const lines = [
-    [c.address, c.city, c.country].filter(Boolean).join(", "),
+    companyAddressLine(c),
     [c.phone, c.email, c.website].filter(Boolean).join("  |  "),
     [c.tin ? `TIN ${c.tin}` : "", c.vrn ? `VRN ${c.vrn}` : ""].filter(Boolean).join("   "),
   ].filter(Boolean);
@@ -422,12 +422,25 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
         y += under.length * 3.8 + 2;
       }
     }
-  } else if (d.delivered_to) {
-    pdf.setFont(font, "normal");
-    pdf.setFontSize(9);
-    pdf.setTextColor(...INK);
-    pdf.text(`Received by ${d.delivered_to}${d.delivered_at ? ` on ${dmy(d.delivered_at)}` : ""}.`, 14, y);
-    y += 8;
+  } else {
+    // A delivery note: the company seal directly under the last item row (on the next page when the
+    // rows end too low), dated with the delivery note's date.
+    const size = 30;
+    if (y + size > H - 20) {
+      pdf.addPage();
+      y = 20;
+    }
+    if (d.status !== "void") {
+      drawDatedSeal(pdf, font, data.company, data.signer?.seal, d.issue_date, W - 14 - size, y - 2, size);
+      y += size + 2;
+    }
+    if (d.delivered_to) {
+      pdf.setFont(font, "normal");
+      pdf.setFontSize(9);
+      pdf.setTextColor(...INK);
+      pdf.text(`Received by ${d.delivered_to}${d.delivered_at ? ` on ${dmy(d.delivered_at)}` : ""}.`, 14, y);
+      y += 8;
+    }
   }
 
   // Payment details, terms and conditions.
@@ -503,32 +516,41 @@ export async function documentPdf(data: DocData, today: string): Promise<ArrayBu
   return pdf.output("arraybuffer");
 }
 
-/** A payment receipt. */
-export async function receiptPdf(
-  data: {
-    company: DocData["company"];
-    customer: DocData["customer"];
-    payment: { receipt_number: string | null; payment_date: string; amount: number; currency: string; method: string; reference: string | null; unallocated: number; status: string };
-    allocations: { number: string | null; amount: number }[];
-    /** The director's signature and the company seal, from the settings. */
-    signer: { name: string | null; signature: string | null; seal: string | null } | null;
-  },
-  today: string,
-): Promise<ArrayBuffer> {
+/** What a receipt prints (from the database; the same shape for the app, the email and the public page). */
+export type ReceiptData = {
+  company: DocData["company"];
+  customer: DocData["customer"];
+  payment: { receipt_number: string | null; payment_date: string; amount: number; currency: string; method: string; reference: string | null; unallocated: number; status: string };
+  /** Each paid invoice: what this payment put on it, what was still owed after it, and its public link. */
+  lines: { number: string | null; amount: number; outstanding: number; url: string | null }[];
+  /** The director's signature from the settings. A receipt carries no seal. */
+  signer: { name: string | null; signature: string | null } | null;
+  /** This receipt's public page (the QR code). */
+  publicUrl: string | null;
+};
+
+/**
+ * A payment receipt: receipt number with the payment reference under it, the paid invoices (each a link
+ * to its public page) with the amount received and what is still owed, the status stamp, then the QR code
+ * and the authorised signature.
+ */
+export async function receiptPdf(data: ReceiptData, today: string): Promise<ArrayBuffer> {
   const { pdf, font } = newPdf();
   const W = pdf.internal.pageSize.getWidth();
+  const H = pdf.internal.pageSize.getHeight();
   const p = data.payment;
+  const cur = p.currency;
   // A larger logo than the 42 x 15 mm box, in proportion.
   const top = await letterhead(pdf, font, data.company, { w: 62, h: 22 });
   title(pdf, font, "RECEIPT", top + 11);
   let y = top + 22;
   const rows: [string, string][] = [
     ["Receipt number", p.receipt_number ?? "Pending"],
+    ["Reference number", p.reference?.trim() || "-"],
     ["Date", dmy(p.payment_date)],
     ["Received from", data.customer.name],
-    ["Amount", money(p.amount, p.currency)],
+    ["Amount", money(p.amount, cur)],
     ["Method", METHODS[p.method] ?? p.method],
-    ...(p.reference ? [["Reference", p.reference] as [string, string]] : []),
   ];
   pdf.setFontSize(10);
   rows.forEach(([k, v], i) => {
@@ -537,29 +559,54 @@ export async function receiptPdf(
     pdf.text(k, 14, y + i * 7);
     pdf.setFont(font, "bold");
     pdf.setTextColor(...INK);
-    pdf.text(v, 46, y + i * 7);
+    pdf.text(v, 50, y + i * 7);
   });
   y += rows.length * 7 + 6;
+
+  // #, Paid invoice(s), Amount received, Outstanding balance: the currency on the headings, numbers in the
+  // cells. The invoice number links to the invoice's public page.
+  const credit = Number(p.unallocated) > 0;
+  const body = [
+    ...data.lines.map((l) => [l.number ?? "Invoice", num(l.amount), num(l.outstanding)]),
+    ...(credit ? [["Kept as credit for the next invoice", num(p.unallocated), "-"]] : []),
+  ].map((r, i) => [String(i + 1), ...r]);
   autoTable(pdf, {
     startY: y,
-    head: [["#", "Paid towards", `Amount (${p.currency})`]],
-    body: [...data.allocations.map((a) => [a.number ?? "Invoice", num(a.amount)]), ...(Number(p.unallocated) > 0 ? [["Kept as credit for the next invoice", num(p.unallocated)]] : [])].map((r, i) => [String(i + 1), ...r]),
+    head: [["#", data.lines.length > 1 ? "Paid invoices" : "Paid invoice", `Amount received (${cur})`, `Outstanding balance (${cur})`]],
+    body,
     showHead: "everyPage",
     theme: "plain",
     margin: { left: 14, right: 14 },
     styles: { font, fontSize: 9, cellPadding: 2.4, textColor: INK },
     headStyles: { fillColor: GREEN, textColor: [255, 255, 255], fontStyle: "bold" },
     alternateRowStyles: { fillColor: PAPER },
-    columnStyles: { 0: { halign: "center", cellWidth: 9 }, 2: { halign: "right", cellWidth: 50 } },
+    columnStyles: { 0: { halign: "center", cellWidth: 9 }, 2: { halign: "right", cellWidth: 46 }, 3: { halign: "right", cellWidth: 50 } },
     didParseCell: (h) => {
-      if (h.section === "head" && h.column.index === 0) h.cell.styles.halign = "center";
-      if (h.section === "head" && h.column.index === 2) h.cell.styles.halign = "right";
+      if (h.section === "head") {
+        if (h.column.index === 0) h.cell.styles.halign = "center";
+        if (h.column.index > 1) h.cell.styles.halign = "right";
+      }
+      if (h.section === "body" && h.column.index === 1 && data.lines[h.row.index]?.url) {
+        h.cell.styles.textColor = GREEN2;
+        h.cell.styles.fontStyle = "bold";
+      }
+    },
+    didDrawCell: (h) => {
+      const url = h.section === "body" && h.column.index === 1 ? data.lines[h.row.index]?.url : null;
+      if (!url) return;
+      // The invoice number opens the invoice (no sign-in); underlined so it reads as a link.
+      pdf.link(h.cell.x, h.cell.y, h.cell.width, h.cell.height, { url });
+      const text = String(h.cell.text[0] ?? "");
+      const tx = h.cell.x + h.cell.padding("left");
+      const ty = h.cell.y + h.cell.height / 2 + 1.6;
+      pdf.setDrawColor(...GREEN2);
+      pdf.setLineWidth(0.2);
+      pdf.line(tx, ty, tx + pdf.getTextWidth(text), ty);
     },
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  y = ((pdf as any).lastAutoTable?.finalY ?? y + 20) + 10;
-  const H = pdf.internal.pageSize.getHeight();
-  if (y + 44 > H - 14) {
+  y = ((pdf as any).lastAutoTable?.finalY ?? y + 20) + 8;
+  if (y + 34 > H - 52) {
     pdf.addPage();
     y = 20;
   }
@@ -567,54 +614,40 @@ export async function receiptPdf(
   const paid = p.status === "confirmed";
   drawStatusStamp(pdf, font, { type: "Receipt", word: paid ? "Paid" : p.status === "rejected" ? "Rejected" : "Pending", date: dmy(p.payment_date), color: STAMP_COLOR[paid ? "success" : p.status === "rejected" ? "danger" : "neutral"] }, W - 14 - 30 - 4, y - 2, 30);
   y += 32;
-  if (y + 44 > H - 14) {
+
+  // Bottom: the QR code (this receipt, no sign-in) on the left, the authorised signature on the right.
+  let sy = Math.max(y + 4, H - 50);
+  if (sy + 34 > H - 12) {
     pdf.addPage();
-    y = 20;
+    sy = H - 50;
   }
-  // The closing block: received by the company (never the name of the user who recorded it), with the
-  // company seal and the director's signature.
-  const company = data.company.legal_name || data.company.name;
-  pdf.setDrawColor(...LINE);
-  pdf.setFillColor(...PAPER);
-  pdf.setLineWidth(0.3);
-  pdf.roundedRect(14, y, W - 28, 40, 2, 2, "FD");
-  pdf.setFont(font, "bold");
-  pdf.setFontSize(8);
-  pdf.setTextColor(...GREEN2);
-  pdf.text("RECEIVED BY", 19, y + 8);
-  pdf.setFontSize(11);
-  pdf.setTextColor(...INK);
-  pdf.text(pdf.splitTextToSize(company, 78) as string[], 19, y + 14);
-  pdf.setFont(font, "normal");
-  pdf.setFontSize(8.5);
-  pdf.setTextColor(...QUIET);
-  pdf.text(pdf.splitTextToSize(`${money(p.amount, p.currency)} received with thanks on ${dmy(p.payment_date)}.`, 78) as string[], 19, y + 26);
-  const sx = W - 74;
-  drawDatedSeal(pdf, font, data.company, data.signer?.seal, p.payment_date, sx - 34, y + 4, 32);
+  if (data.publicUrl) {
+    const code = await QRCode.toDataURL(`${data.publicUrl}?via=qr`, { margin: 0, width: 240, color: { dark: "#0f3d34", light: "#ffffff" } });
+    pdf.addImage(code, "PNG", 14, sy, 26, 26);
+    pdf.setFont(font, "normal");
+    pdf.setFontSize(6.8);
+    pdf.setTextColor(...QUIET);
+    pdf.text(pdf.splitTextToSize(qrCaption("Receipt"), 30) as string[], 14, sy + 29.5);
+  }
+  const sx = W - 78;
   if (data.signer?.signature) {
     try {
-      const { w, h } = fit(pdf, data.signer.signature, 54, 16);
-      pdf.addImage(data.signer.signature, imageFormat(data.signer.signature), sx, y + 27 - h, w, h);
+      const { w, h } = fit(pdf, data.signer.signature, 56, 14);
+      pdf.addImage(data.signer.signature, imageFormat(data.signer.signature), sx, sy + 18 - h, w, h);
     } catch {
       // A signature that cannot be read is left off.
     }
   }
   pdf.setDrawColor(...QUIET);
   pdf.setLineWidth(0.2);
-  pdf.line(sx, y + 28, W - 19, y + 28);
+  pdf.line(sx, sy + 19, W - 14, sy + 19);
+  pdf.setFont(font, "normal");
   pdf.setFontSize(7.5);
-  if (data.signer?.name) {
-    pdf.setFont(font, "bold");
-    pdf.setTextColor(...INK);
-    pdf.text(data.signer.name, sx, y + 32);
-    pdf.setFont(font, "normal");
-    pdf.setTextColor(...QUIET);
-    pdf.text(`For ${company}`, sx, y + 36);
-  } else {
-    pdf.setTextColor(...QUIET);
-    pdf.text(`Authorised signature, ${company}`, sx, y + 32, { maxWidth: W - 19 - sx });
-  }
-  footer(pdf, font, `Receipt ${p.receipt_number ?? ""} · Received by ${company} · Generated by Accounts · ${dmy(today)}`);
+  pdf.setTextColor(...QUIET);
+  pdf.text("Authorised signature", sx, sy + 23);
+
+  const company = data.company.legal_name || data.company.name;
+  footer(pdf, font, `Receipt ${p.receipt_number ?? ""} · ${company} · Generated by Accounts · ${dmy(today)}`);
   return pdf.output("arraybuffer");
 }
 

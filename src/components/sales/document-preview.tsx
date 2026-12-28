@@ -2,7 +2,7 @@ import QRCode from "qrcode";
 import type { DocData } from "@/lib/pdf/documents";
 import { KINDS, slugFor } from "@/lib/sales";
 import { cardNumber, documentTotals, totalLines } from "@/lib/totals";
-import { amountInWords, documentStamp, printedTerms, qrCaption, STAMP_COLOR } from "@/lib/document-text";
+import { amountInWords, companyAddressLine, documentStamp, printedTerms, qrCaption, STAMP_COLOR } from "@/lib/document-text";
 import { formatDate, todayISO } from "@/lib/utils";
 import { sealDate, sealSvg, sealText, statusStampSvg } from "@/lib/seal";
 
@@ -48,7 +48,7 @@ export async function DocumentPreview({ data, today = todayISO() }: { data: DocD
           ) : null}
           <div className="min-w-0">
             <p className="text-base font-bold">{c.legal_name || c.name}</p>
-            <p className="text-[10px] text-[#55625e]">{[c.address, c.city, c.country].filter(Boolean).join(", ")}</p>
+            <p className="text-[10px] text-[#55625e]">{companyAddressLine(c)}</p>
             <p className="text-[10px] text-[#55625e]">{[c.phone, c.email, c.website].filter(Boolean).join(" | ")}</p>
             <p className="text-[10px] text-[#55625e]">{[c.tin ? `TIN ${c.tin}` : "", c.vrn ? `VRN ${c.vrn}` : ""].filter(Boolean).join("   ")}</p>
           </div>
@@ -161,12 +161,27 @@ export async function DocumentPreview({ data, today = todayISO() }: { data: DocD
               </div>
             ) : null}
           </div>
-        ) : d.delivered_to ? (
-          <p className="mt-4 text-sm">
-            Received by <strong>{d.delivered_to}</strong>
-            {d.delivered_at ? ` on ${formatDate(d.delivered_at)}` : ""}.
-          </p>
-        ) : null}
+        ) : (
+          <>
+            {/* A delivery note: the company seal directly under the last item row. */}
+            {d.status !== "void" ? (
+              <div className="mt-3 flex justify-end">
+                {data.signer?.seal ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- the company seal from the settings
+                  <img src={data.signer.seal} alt="Company seal" className="size-28 shrink-0 object-contain" />
+                ) : (
+                  <div className="size-28 shrink-0" dangerouslySetInnerHTML={{ __html: sealSvg(sealText(c), sealDate(d.issue_date), `seal-${d.id}`) }} />
+                )}
+              </div>
+            ) : null}
+            {d.delivered_to ? (
+              <p className="mt-4 text-sm">
+                Received by <strong>{d.delivered_to}</strong>
+                {d.delivered_at ? ` on ${formatDate(d.delivered_at)}` : ""}.
+              </p>
+            ) : null}
+          </>
+        )}
 
         <div className="mt-6 space-y-4 text-sm">
           {(d.type === "invoice" || d.type === "quotation") && c.payment_details ? (

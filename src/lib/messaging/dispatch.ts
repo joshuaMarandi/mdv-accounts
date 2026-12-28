@@ -24,7 +24,7 @@ async function attachmentFor(row: Row): Promise<MailAttachment | null> {
     return { filename: `${data.document.number ?? "document"}.pdf`, content: Buffer.from(pdf), contentType: "application/pdf" };
   }
   if (row.payment_id) {
-    const r = await buildReceiptPdf(admin, row.payment_id);
+    const r = await buildReceiptPdf(admin, row.payment_id, base());
     return r ? { filename: r.name, content: Buffer.from(r.pdf), contentType: "application/pdf" } : null;
   }
   if (row.template === "statement" && row.data.customer_id) {
