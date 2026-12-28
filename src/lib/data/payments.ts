@@ -23,23 +23,23 @@ export async function loadReceipt(supabase: SupabaseClient, paymentId: string, b
     supabase.from("companies").select(COMPANY).eq("id", pay.company_id).maybeSingle(),
     // What this payment put on each invoice and what was still owed after it.
     supabase.rpc("receipt_lines", { p_payment: paymentId }),
-    // The director's signature (the receipt never names the user who recorded it, and carries no seal).
-    supabase.from("company_director").select("name, signature_image").eq("company_id", pay.company_id).maybeSingle(),
+    // The director's signature and the company seal (the receipt never names the user who recorded it).
+    supabase.from("company_director").select("name, signature_image, seal_image").eq("company_id", pay.company_id).maybeSingle(),
   ]);
-  const dir = director as { name: string | null; signature_image: string | null } | null;
+  const dir = director as { name: string | null; signature_image: string | null; seal_image: string | null } | null;
   return {
     company: company as DocData["company"],
     customer: customer as DocData["customer"],
     payment: pay,
     lines: receiptLines((lines ?? []) as ReceiptLineRow[], base),
-    signer: dir ? { name: dir.name, signature: dir.signature_image } : null,
+    signer: dir ? { name: dir.name, signature: dir.signature_image, seal: dir.seal_image } : null,
     publicUrl: pay.public_token && base ? `${base}/rc/${pay.public_token}` : null,
   };
 }
 
 /** The receipt from its public link (no sign-in), in the same shape. */
 export function receiptFromPublic(r: Record<string, unknown>, base: string | null, token: string): ReceiptData {
-  const signer = r.signer as { name: string | null; signature: string | null } | null;
+  const signer = r.signer as { name: string | null; signature: string | null; seal?: string | null } | null;
   return {
     company: r.company as DocData["company"],
     customer: r.customer as DocData["customer"],

@@ -523,16 +523,16 @@ export type ReceiptData = {
   payment: { receipt_number: string | null; payment_date: string; amount: number; currency: string; method: string; reference: string | null; unallocated: number; status: string };
   /** Each paid invoice: what this payment put on it, what was still owed after it, and its public link. */
   lines: { number: string | null; amount: number; outstanding: number; url: string | null }[];
-  /** The director's signature from the settings. A receipt carries no seal. */
-  signer: { name: string | null; signature: string | null } | null;
+  /** The director's signature and the company seal (uploaded image, else drawn) from the settings. */
+  signer: { name: string | null; signature: string | null; seal?: string | null } | null;
   /** This receipt's public page (the QR code). */
   publicUrl: string | null;
 };
 
 /**
  * A payment receipt: receipt number with the payment reference under it, the paid invoices (each a link
- * to its public page) with the amount received and what is still owed, the status stamp, then the QR code
- * and the authorised signature.
+ * to its public page) with the amount received and what is still owed, then the QR code, the company seal
+ * (dated with the payment date) and the authorised signature. No status stamp.
  */
 export async function receiptPdf(data: ReceiptData, today: string): Promise<ArrayBuffer> {
   const { pdf, font } = newPdf();
@@ -606,14 +606,6 @@ export async function receiptPdf(data: ReceiptData, today: string): Promise<Arra
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   y = ((pdf as any).lastAutoTable?.finalY ?? y + 20) + 8;
-  if (y + 34 > H - 52) {
-    pdf.addPage();
-    y = 20;
-  }
-  // The round status stamp: RECEIPT, PAID (or PENDING) and the payment date.
-  const paid = p.status === "confirmed";
-  drawStatusStamp(pdf, font, { type: "Receipt", word: paid ? "Paid" : p.status === "rejected" ? "Rejected" : "Pending", date: dmy(p.payment_date), color: STAMP_COLOR[paid ? "success" : p.status === "rejected" ? "danger" : "neutral"] }, W - 14 - 30 - 4, y - 2, 30);
-  y += 32;
 
   // Bottom: the QR code (this receipt, no sign-in) on the left, the authorised signature on the right.
   let sy = Math.max(y + 4, H - 50);
@@ -630,6 +622,8 @@ export async function receiptPdf(data: ReceiptData, today: string): Promise<Arra
     pdf.text(pdf.splitTextToSize(qrCaption("Receipt"), 30) as string[], 14, sy + 29.5);
   }
   const sx = W - 78;
+  // The company seal to the left of the signature, with the payment date.
+  if (p.status !== "rejected") drawDatedSeal(pdf, font, data.company, data.signer?.seal, p.payment_date, sx - 33, sy - 5, 30);
   if (data.signer?.signature) {
     try {
       const { w, h } = fit(pdf, data.signer.signature, 56, 14);

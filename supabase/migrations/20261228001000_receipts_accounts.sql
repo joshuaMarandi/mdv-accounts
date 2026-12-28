@@ -166,8 +166,8 @@ returns jsonb language sql stable set search_path = public as $$
 $$;
 grant execute on function public.receipt_lines(uuid) to authenticated, service_role;
 
--- The receipt from its link (no sign-in): the payment, the customer, the company, the lines and the
--- director's signature (a receipt carries no seal).
+-- The receipt from its link (no sign-in): the payment, the customer, the company, the lines, the
+-- director's signature and the company seal.
 create or replace function public.public_receipt(p_token text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
@@ -182,7 +182,7 @@ begin
     'lines', public.receipt_lines(p.id),
     'customer', (select jsonb_build_object('name', c.name, 'tin', c.tin, 'vrn', c.vrn, 'address', c.address, 'city', c.city, 'email', c.email, 'phone', c.phone) from public.customers c where c.id = p.customer_id),
     'company', (select to_jsonb(co) - 'settings' from public.companies co where co.id = p.company_id),
-    'signer', (select jsonb_build_object('name', cd.name, 'signature', cd.signature_image) from public.company_director cd where cd.company_id = p.company_id));
+    'signer', (select jsonb_build_object('name', cd.name, 'signature', cd.signature_image, 'seal', cd.seal_image) from public.company_director cd where cd.company_id = p.company_id));
 end;
 $$;
 grant execute on function public.public_receipt(text) to anon, authenticated;
