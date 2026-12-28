@@ -27,7 +27,7 @@ export default async function DocumentPage({ params }: PageProps<"/sales/[kind]/
   if (!data || data.document.type !== kind.type) notFound();
   const raw = data.raw as { customer_id: string; source_document_id: string | null; revision?: number; response_reason?: string | null; responded_at?: string | null; responded_by?: string | null };
   const [{ data: events }, { data: derived }, { data: allocs }, { data: contacts }, { data: cust }, { data: people }, { data: revisions }, { data: allowed }] = await Promise.all([
-    supabase.from("document_events").select("id, event, detail, actor_id, created_at").eq("document_id", id).order("created_at", { ascending: false }),
+    supabase.from("document_events").select("id, event, detail, actor_id, created_at").eq("document_id", id).order("created_at", { ascending: true }).order("id", { ascending: true }), // oldest first: created at the top, the latest at the bottom
     supabase.from("documents").select("id, type, number, status, total, currency").eq("source_document_id", id).is("deleted_at", null),
     supabase.from("allocations").select("id, amount, created_at, payment:payments(id, receipt_number, payment_date, method, status), credit:documents!allocations_credit_note_id_fkey(id, type, number)").or(`invoice_id.eq.${id},credit_note_id.eq.${id}`).is("deleted_at", null),
     supabase.from("customer_contacts").select("name, email, phone, is_billing").eq("customer_id", raw.customer_id).eq("receives_email", true).is("deleted_at", null),
