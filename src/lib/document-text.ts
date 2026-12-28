@@ -162,10 +162,9 @@ export function qrCaption(label: string) {
   return `Scan to view or download (${label})`;
 }
 
-/** The company's address line on the letterhead: physical address, P.O. Box, city, country. */
-export function companyAddressLine(c: { address?: string | null; po_box?: string | null; city?: string | null; country?: string | null }): string {
-  const box = c.po_box?.trim().replace(/^(p\.?\s*o\.?\s*)?box\s*/i, "");
-  // An address that already carries the box (older settings) is not given it twice.
-  const withBox = box && !/\bbox\b|s\.?\s*l\.?\s*p\.?/i.test(c.address ?? "") ? `P.O. Box ${box}` : null;
-  return [c.address, withBox, c.city, c.country].map((s) => s?.trim()).filter(Boolean).join(", ");
+/** The company's address line on the letterhead: physical address, city, country (no P.O. Box). */
+export function companyAddressLine(c: { address?: string | null; city?: string | null; country?: string | null }): string {
+  // The P.O. Box is printed only on the company seal, never in the letterhead, even when an older address still carries it.
+  const address = c.address?.split(",").filter((part) => !/^\s*(p\.?\s*o\.?\s*)?box\s*\d+\s*$/i.test(part)).join(",");
+  return [address, c.city, c.country].map((s) => s?.trim()).filter(Boolean).join(", ");
 }
