@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { emailConfigured } from "@/lib/email/mailer";
 import { smsConfigured } from "@/lib/sms/kilakona";
 import { MessagesTable } from "./messages-table";
+import { TestEmailButton } from "./test-email";
 
 /** Every email and SMS the app sent or tried to send, with failures to resend. */
 export default async function MessagesPage() {
@@ -14,7 +15,9 @@ export default async function MessagesPage() {
   const rows = (data ?? []) as { status: string }[];
   return (
     <>
-      <PageHeader title="Emails and SMS" description="Documents, receipts, statements and reminders sent to customers. Failed messages are retried 5 times, then wait for Resend." />
+      <PageHeader title="Emails and SMS" description="Documents, receipts, statements and reminders sent to customers. Failed messages are retried 5 times, then wait for Resend."
+        actions={session.can("settings.messages", "edit") ? <TestEmailButton defaultTo={session.email ?? ""} configured={emailConfigured()} /> : null}
+      />
       <Tiles
         tiles={[
           { label: "Email", value: emailConfigured() ? "Ready" : "Not set up", sub: emailConfigured() ? "SMTP set in .env.local" : "Set SMTP_USER and SMTP_PASSWORD", tone: emailConfigured() ? "success" : "danger" },

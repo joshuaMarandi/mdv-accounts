@@ -75,7 +75,40 @@ async function withLogo(message: MailMessage): Promise<{ html: string; attachmen
   const img = `<img src="cid:company-logo" alt="" style="display:block;max-height:56px;max-width:150px;border:0;margin:0 14px 0 0">`;
   return { html: message.html.replaceAll(LOGO_SLOT, img), attachments };
 }
-export type MailResult = { ok: true } | { ok: false; error: string };
+/** What the mail server said when it took the message ("250 OK ..."), and which addresses it accepted. */
+export type MailReceipt = { messageId: string; response: string; accepted: string[]; rejected: string[] };
+export type MailResult = { ok: true; info?: MailReceipt } | { ok: false; error: string };
+
+/** The email settings in use, without the password (for the test screen). */
+export function smtpSummary() {
+  const c = config();
+  if (!c) return null;
+  return { host: c.host, port: c.port, secure: c.secure, user: c.auth.user, from: c.from, fromName: process.env.MAIL_FROM_NAME || null, replyTo: c.replyTo ?? null, cc: officeCc() };
+}
+
+/** A plain-words reason for an SMTP failure. */
+function smtpError(e: unknown): string {
+  const err = e as { message?: string; responseCode?: number; code?: string };
+  if (err.responseCode === 535 || err.code === "EAUTH") return "The email server rejected the login. Check SMTP_USER and SMTP_PASSWORD (for Gmail, use an app password).";
+  if (err.code === "ETIMEDOUT" || err.code === "ECONNECTION" || err.code === "ESOCKET") return `Could not reach the email server (${err.message ?? err.code}). The port may be blocked; try SMTP_PORT=587 with SMTP_SECURE=false.`;
+  if (err.code === "EDNS" || err.code === "ENOTFOUND") return `The email server name was not found (${err.message ?? err.code}). Check SMTP_HOST.`;
+  return err.message ?? "The email could not be sent.";
+}
+
+/** Connects and logs in to the email server without sending anything. */
+export async function verifySmtp(): Promise<{ ok: true } | { ok: false; error: string }> {
+  const c = config();
+  if (!c) return { ok: false, error: "Email is not configured. Set SMTP_USER and SMTP_PASSWORD in .env.local." };
+  const t = nodemailer.createTransport({ host: c.host, port: c.port, secure: c.secure, auth: c.auth, connectionTimeout: 15000, greetingTimeout: 15000 });
+  try {
+    await t.verify();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: smtpError(e) };
+  } finally {
+    t.close();
+  }
+}
 
 export async function sendMail(message: MailMessage): Promise<MailResult> {
   const c = config();
@@ -110,13 +143,10 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
     const text = message.text.replaceAll(COMPANY_SLOT, company).replaceAll(FOOTER_TEXT_SLOT, footerText);
     const attachments = logo.attachments;
     const from = { name: process.env.MAIL_FROM_NAME || `Account | ${company}`, address: c.from };
-    await transporter.sendMail({ from, replyTo: c.replyTo, to: message.to, cc: cc.length ? cc : undefined, subject: message.subject, html, text, attachments: attachments.length ? attachments : undefined });
-    return { ok: true };
+    const sent = await transporter.sendMail({ from, replyTo: c.replyTo, to: message.to, cc: cc.length ? cc : undefined, subject: message.subject, html, text, attachments: attachments.length ? attachments : undefined });
+    const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : String((x as { address?: string }).address ?? x))) : []);
+    return { ok: true, info: { messageId: String(sent.messageId ?? ""), response: String(sent.response ?? ""), accepted: list(sent.accepted), rejected: list(sent.rejected) } };
   } catch (e) {
-    const err = e as { message?: string; responseCode?: number };
-    if (err.responseCode === 535) {
-      return { ok: false, error: "The email server rejected the login. For Gmail, use an app password, not your normal password." };
-    }
-    return { ok: false, error: err.message ?? "The email could not be sent." };
+    return { ok: false, error: smtpError(e) };
   }
 }
