@@ -24,7 +24,8 @@ function config() {
     auth: { user, pass },
     // Sent from account@mdvfleet.co.tz as "Account | <company name from the settings>". The address must be one
     // the SMTP account may send as (the mailbox itself, or an alias of it); MAIL_FROM changes it.
-    from: process.env.MAIL_FROM ?? "account@mdvfleet.co.tz",
+    // A name put in MAIL_FROM by mistake is not used as the address (the name belongs in MAIL_FROM_NAME).
+    from: process.env.MAIL_FROM?.includes("@") ? process.env.MAIL_FROM.trim() : user,
     replyTo: process.env.MAIL_REPLY_TO || undefined,
   };
 }
@@ -90,7 +91,11 @@ export function smtpSummary() {
 function smtpError(e: unknown): string {
   const err = e as { message?: string; responseCode?: number; code?: string };
   if (err.responseCode === 535 || err.code === "EAUTH") return "The email server rejected the login. Check SMTP_USER and SMTP_PASSWORD (for Gmail, use an app password).";
-  if (err.code === "ETIMEDOUT" || err.code === "ECONNECTION" || err.code === "ESOCKET") return `Could not reach the email server (${err.message ?? err.code}). The port may be blocked; try SMTP_PORT=587 with SMTP_SECURE=false.`;
+  if (err.code === "ETIMEDOUT" || err.code === "ECONNECTION" || err.code === "ESOCKET") {
+    const port = Number(process.env.SMTP_PORT ?? 465);
+    const tip = port === 587 ? "Ports 465 and 587 may both be blocked by a firewall between this server and the mail server." : "The port may be blocked; try SMTP_PORT=587 with SMTP_SECURE=false.";
+    return `Could not reach the email server (${err.message ?? err.code}). ${tip}`;
+  }
   if (err.code === "EDNS" || err.code === "ENOTFOUND") return `The email server name was not found (${err.message ?? err.code}). Check SMTP_HOST.`;
   return err.message ?? "The email could not be sent.";
 }
